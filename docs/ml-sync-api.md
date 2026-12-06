@@ -72,6 +72,10 @@ ML管理システム（`ml-management-system`）と営業管理システム（m2
 
 **トークンは用途ごとに分かれている。** 読み取り用トークンで書き込み口を叩くと `401`、
 書き込み用トークンで読み取り口を叩くと `401`（既存の契約読み出しAPIと同じ方針）。
+ML 側の env はそれぞれ `M2_READONLY_TOKEN` / `M2_WRITE_TOKEN`。
+**入れ替えるときは m2 と ML を決まった順で切り替える**（m2 は1本しか受け付けないため、
+素のままでは401の窓ができる）。段取り・窓の長さ・戻し方は
+[integration-token-rotation.md](./integration-token-rotation.md)。
 
 ### 書き込みに必須のヘッダー
 

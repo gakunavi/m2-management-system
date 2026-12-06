@@ -514,6 +514,7 @@ curl -s "$M2_API_BASE_PROD/api/integrations/customers/501" \
 | `NEXTAUTH_URL` | ★ | レスポンスの `url` 生成に使用（既存の必須変数） |
 
 本番では `INTEGRATION_API_TOKEN` を AWS Secrets Manager（`m2/integration-api-token`）から注入する。
+入れ替えの段取りは [integration-token-rotation.md](./integration-token-rotation.md)。
 `.aws/task-definition.json` に登録済み。
 
 ### DBスキーマ変更（追加のみ）
