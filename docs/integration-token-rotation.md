@@ -154,11 +154,25 @@ ML → m2 の書き込み・読み出しが 401 になる**。その間、石井
 
 ### 前日までにやること（窓を作らない作業）
 
-| # | 誰 | すること | 確かめ |
+| # | 誰 | すること | 状態 |
 |---|---|---|---|
-| A1 | ML の Code | `ML_CRON_JOBS` に `m2-events-retry` が入っているか確かめる。入っていなければ入れて公開し直す | 入口を1回叩いて `{"skipped":"disabled"}` でないこと |
-| A2 | m2 の Code | 2本の秘密の**今の版ID**を控える（読み出し用は1版しか無い。§7） | `list-secret-version-ids` の出力を控える |
-| A3 | m2 の Code | 新しい値を2本作る（§6）。600 のファイルに置く。**Vercel にはまだ入れない** | ファイルの長さが 64 |
+| A1 | ML の Code | `ML_CRON_JOBS` に `m2-events-retry` が入っているか確かめる | **済み（12/7 ML 側で確認）**。今の並びは `m2-events-retry,m2-sync,drive-folders,m2-movements-import,plan-b-kind,owner-payment-records` |
+| A2 | m2 の Code | 2本の秘密の**今の版ID**を控える | **済み（2026-12-09）。下の表** |
+| A3 | m2 の Code | 新しい値を2本作る（§6）。600 のファイルに置く。**Vercel にはまだ入れない** | **当日**（石井さんの「始めて」のあと）。ファイルの長さが 64 |
+
+#### A2 の控え（2026-12-09 読むだけで取得。**値は読んでいない**）
+
+| 秘密 | 版ID | ステージ | 作られた日 |
+|---|---|---|---|
+| `m2/integration-api-token`（書き込み用） | `4415db9a-fb69-4149-82f1-8e219a6d7be6` | `AWSCURRENT` | 2026-07-30 01:00:22 JST |
+| 同上 | `356baadb-319f-4097-a6d0-6df0a9e957c2` | `AWSPREVIOUS` | 2026-07-30 01:00:07 JST |
+| `m2/integration-readonly-token`（読み出し用） | `e8e72953-54df-43d9-a68f-fecacb2a8c8a` | `AWSCURRENT` | 2026-09-18 04:17:32 JST |
+
+- **読み出し用は1版しか無い**（`AWSPREVIOUS` 無し）。`--include-deprecated` を付けても
+  他の版は出ない
+- **入れ替えのあと、戻す先はこの `AWSCURRENT` の版ID**。書き込み用は入れ替えると
+  `356baadb…` がステージ無し（deprecated）に落ちるので、**`AWSPREVIOUS` という名前ではなく
+  版IDを明示して戻す**（§7）
 
 - **A3 で Vercel に先に入れないこと。** env は公開し直しで初めて効くので入れた時点では
   何も起きないが、別の用でだれかが ML を公開し直すと**誰も見ていないところで窓が開く**
@@ -183,6 +197,9 @@ ML → m2 の書き込み・読み出しが 401 になる**。その間、石井
 
 **1 と 5 のあいだ、石井さんは ML の画面で保存しない**（これが案B の前提）。
 
+- **2 が済んだら、3（窓が開く手）の前で1度止まり、石井さんの「進めて」を待つ**
+  （2026-12-09 石井さん）。1手ごとの報告は要らないが、ここだけは止まる
+- **手順と違うことが起きたら、続けずに m2 を旧の値へ戻して報告する**（§7。石井さんの指示）
 - **3 を流す前に、ML の Code を待機させておく**（env の入れ替えコマンドを用意した状態で、
   合図を待つ）。3 と 4 の間が開くほど窓が伸びる
 - **`~/.m2_env` を step 2 で替えるので、3 が終わるまでは「新 → 401」が正しい**
@@ -340,12 +357,20 @@ aws secretsmanager put-secret-value --secret-id m2/integration-api-token --secre
 
 **m2（旧の値へ）**
 
+版IDを確かめる（新しく書いた版が `AWSCURRENT`、旧が `AWSPREVIOUS` になっている）
+
 ```bash
-aws secretsmanager list-secret-version-ids --secret-id m2/integration-api-token
+aws secretsmanager list-secret-version-ids --secret-id m2/integration-api-token --include-deprecated --query 'Versions[].{VersionId:VersionId,Stages:VersionStages,Created:CreatedDate}' --output table
+```
+
+旧へ戻す（**版IDは §4 の A2 の控えのもの**。書き込み用 `4415db9a-…` / 読み出し用 `e8e72953-…`）
+
+```bash
+aws secretsmanager update-secret-version-stage --secret-id m2/integration-api-token --version-stage AWSCURRENT --move-to-version-id 4415db9a-fb69-4149-82f1-8e219a6d7be6 --remove-from-version-id <新しく書いた版ID>
 ```
 
 ```bash
-aws secretsmanager update-secret-version-stage --secret-id m2/integration-api-token --version-stage AWSCURRENT --move-to-version-id <旧の版ID> --remove-from-version-id <新の版ID>
+aws secretsmanager update-secret-version-stage --secret-id m2/integration-readonly-token --version-stage AWSCURRENT --move-to-version-id e8e72953-54df-43d9-a68f-fecacb2a8c8a --remove-from-version-id <新しく書いた版ID>
 ```
 
 ```bash
@@ -359,8 +384,7 @@ aws ecs update-service --cluster m2-cluster --service m2-service --force-new-dep
   `AWSPREVIOUS` に入る（ステージを戻すだけで済む）。案A（§10）は2回書くため、
   `旧` だけの版へは版IDを指定して戻す（`list-secret-version-ids` に残っている）
 - **`m2/integration-readonly-token` は今1版しか無い**（`AWSPREVIOUS` が無い）。
-  入れ替えると今の値が `AWSPREVIOUS` になり、そこから戻せる。入れ替える前に
-  版IDを控えておくこと
+  入れ替えると今の値が `AWSPREVIOUS` になり、そこから戻せる。版IDは控えた（§4 の A2）
 - 案B ではコードを出さないので、main を revert する必要は無い
 
 **ML**: Vercel の env を旧の値に戻して公開し直す。
@@ -411,9 +435,7 @@ aws ecs describe-task-definition --task-definition m2-management-system --query 
 
 ---
 
-## 9. 決まったこと／まだ決めていないこと
-
-**決まったこと（2026-12-09 石井さん）**
+## 9. 決まったこと（2026-12-09 石井さん）
 
 | # | 決めごと | 決定 |
 |---|---|---|
@@ -421,12 +443,11 @@ aws ecs describe-task-definition --task-definition m2-management-system --query 
 | 2 | 案A か案B か | **案B**（コードを直さない・main に出さない）。`ML_M2_WRITE_ENABLED` は**外さない**（§3） |
 | 3 | やる日時 | **12/10 の日中**。ML の朝の取り込み（5:00〜6:15 JST）とその確かめが済んだあと、石井さんが「始めて」と言ってから |
 | 4 | 誰が流すか | AWS は営業管理システムの Code、Vercel は ML の Code。石井さんは ML の画面で1件保存して確かめる |
+| 5 | 窓のあいだの保存 | **最長3分、石井さんは ML の画面で保存しない** |
+| 6 | 当日の止まる所 | **`update-service`（窓が開く手）の前で1度止まり、「進めて」を待つ**。1手ごとの報告は要らない。手順と違うことが起きたら、続けずに m2 を旧の値へ戻して報告 |
+| 7 | 前日までの作業 | A1 済み（12/7・ML 側）／**A2 済み（2026-12-09・§4 の控え）**／A3 は当日 |
 
-**まだ決めていないこと**
-
-| # | 決めること | 補足 |
-|---|---|---|
-| 5 | 窓のあいだ、ML の画面で保存しないでいてもらえるか | 案B の前提。数十秒〜1分30秒（長くて3分）。この間に ML の画面で保存すると、その1件だけ失敗する（控えに積まれない。§3） |
+**残っているのは当日の実行だけ。** 決めていないことは無い。
 
 ### 別件: `ML_WEBHOOK_SECRET`（m2 → ML の署名鍵）
 
