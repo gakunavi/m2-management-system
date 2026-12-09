@@ -197,7 +197,10 @@ curl -s -H "Authorization: Bearer $TOKEN" \
   書き込みトークンで `/api/integrations/contracts` を叩いても `401`。
 - 読み出しAPIは全顧客の口座を一括で返せるため、書き込み用トークンが漏れたときの被害範囲を広げないよう分離した。
 - IP許可リスト（`INTEGRATION_IP_ALLOWLIST`）は**設定していない**（呼び出し元がノートPCでIPが変わるため）。
-- ローテーション: `aws secretsmanager put-secret-value --secret-id m2/integration-readonly-token --secret-string "$(openssl rand -hex 32)"` → ECS 再デプロイ → 呼び出し側の値を差し替え。
+- ローテーション: `aws secretsmanager put-secret-value --secret-id m2/integration-readonly-token --secret-string file://<新しい値のファイル>` → **ECS の再デプロイ（`update-service --force-new-deployment`）** → 呼び出し側の値を差し替え。
+  **値を変えただけでは効かない**（ECS は secret をタスクの起動時にだけ読む）。
+  m2 は1本しか受け付けないため素のままでは401の窓ができる。段取り・窓の長さ・戻し方は
+  [integration-token-rotation.md](./integration-token-rotation.md)。
 
 ---
 

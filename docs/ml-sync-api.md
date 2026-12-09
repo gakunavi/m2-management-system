@@ -12,8 +12,8 @@ ML管理システム（`ml-management-system`）と営業管理システム（m2
 - レート制限: 60回/分/IP（`/api/integrations/**` 共通・ECSタスクごとの計数）
 - **本番反映済み（2026-11-05）。** Prisma マイグレーション
   `20261105100000_add_ml_bidirectional_sync` も本番DBに適用済み。
-  `ML_WEBHOOK_URL` / `ML_WEBHOOK_SECRET` は**意図的に未設定**なので、m2 → ML の通知は
-  no-op（7章）
+  `ML_WEBHOOK_URL` / `ML_WEBHOOK_SECRET` は**2026-12-06 に本番へ投入済み**（7章）。
+  それまでは意図的に未設定で、m2 → ML の通知は no-op だった
 - 2026-11-06 追記: ML の MO（マシンオーナー）詳細画面のため、顧客の読み出し口を追加し、
   顧客の書き戻しを「画面で人が直せる項目全部」へ広げた（4章）。
   **MO番号も ML から直せる**（前の番号は履歴に残り、取り込みAPIは前の番号でも顧客を引ける）。
@@ -30,10 +30,11 @@ ML管理システム（`ml-management-system`）と営業管理システム（m2
   **本番反映済み（2026-11-08・PR #8・タスク定義 :264。マイグレーションなし）**
 - 2026-11-09 追記: 案件の**受注予定月**（`expected_close_month`・`YYYY-MM`）を読み書き
   できるようにした（§2・§3・契約読み出し）。ML のマシン管理マスタでは「販売予定月」。
-  **本番未適用**
+  **本番反映済み（2026-11-16・PR #11・タスク定義 :267）**
 - 2026-11-08 追記2: **作成・CSV取り込み・コピー・一括削除でも知らせる**ようにした（§7）。
   これまで知らせが出るのは PATCH だけで、新しくできた案件は ML に伝わらなかった。
-  顧客・担当者・段階の作成／取り込み／一括の入口にも同じように足した。**本番未適用**
+  顧客・担当者・段階の作成／取り込み／一括の入口にも同じように足した。
+  **本番反映済み（2026-11-16・PR #11・タスク定義 :267）**
 
 ## 決まり: ライト事業は両方から直せて、いつも同じ値
 
@@ -71,6 +72,10 @@ ML管理システム（`ml-management-system`）と営業管理システム（m2
 
 **トークンは用途ごとに分かれている。** 読み取り用トークンで書き込み口を叩くと `401`、
 書き込み用トークンで読み取り口を叩くと `401`（既存の契約読み出しAPIと同じ方針）。
+ML 側の env はそれぞれ `M2_READONLY_TOKEN` / `M2_WRITE_TOKEN`。
+**入れ替えるときは m2 と ML を決まった順で切り替える**（m2 は1本しか受け付けないため、
+素のままでは401の窓ができる）。段取り・窓の長さ・戻し方は
+[integration-token-rotation.md](./integration-token-rotation.md)。
 
 ### 書き込みに必須のヘッダー
 
@@ -902,12 +907,32 @@ API 経由でも**）、ML の受け口へ POST する。ML は通知を受け�
 
 ### env
 
-| 変数 | 内容 |
-|---|---|
-| `ML_WEBHOOK_URL` | ML の受け口の URL |
-| `ML_WEBHOOK_SECRET` | HMAC-SHA256 の鍵 |
+| 変数 | 内容 | 本番の置き場所（Secrets Manager） |
+|---|---|---|
+| `ML_WEBHOOK_URL` | ML の受け口の URL | `m2/ml-webhook-url` |
+| `ML_WEBHOOK_SECRET` | HMAC-SHA256 の鍵 | `m2/ml-webhook-secret` |
 
 **どちらか欠けていたら通知しない（no-op。控えも作らない）。**
+
+#### 本番投入の記録（2026-12-06）
+
+ML の本番（`https://ml.oogosho.com/api/integrations/m2/events`）公開に合わせて投入した。
+
+- 秘密2つを新規作成 → タスク定義 `m2-management-system:268`（:267 の丸写し＋この2行のみ）
+  を登録 → `m2-service` を :268 へ更新。イメージ・他の env・secrets・ロールは変えていない
+- **`.aws/task-definition.json` への2行の追記は、ブランチ `feature/ml-bidirectional-sync`
+  にコミット済み・main へは未反映（2026-12-06 時点）。** GitHub Actions は main への push
+  ごとにこのファイルからタスク定義を作り直すので、**この追記が main に入る前に main へ
+  push すると、手で足した2行が落ちて通知が黙って止まる。** 次に main へ出すときは、
+  このブランチの追記を必ず先に取り込むこと。
+  **2026-12-09 時点でも未反映**（未 push は `c3a7bd5`・`58700a0` と 2026-12-09 の手順書の更新。
+  `2440b8d` は push 済みで main 未反映）。main へ出す前の手順は
+  [integration-token-rotation.md](./integration-token-rotation.md) 8章
+- 戻すときの順番: **先に `aws ecs update-service --cluster m2-cluster --service m2-service
+  --task-definition m2-management-system:267`、そのあとで秘密を削除**。逆にすると
+  タスクが起動できなくなる
+- 鍵の値は ML 側が用意したもの。Secrets Manager にだけ置き、リポジトリ・ログ・docs には
+  書かない
 
 ### 本文
 
