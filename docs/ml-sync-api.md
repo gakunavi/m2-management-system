@@ -920,14 +920,12 @@ ML の本番（`https://ml.oogosho.com/api/integrations/m2/events`）公開に�
 
 - 秘密2つを新規作成 → タスク定義 `m2-management-system:268`（:267 の丸写し＋この2行のみ）
   を登録 → `m2-service` を :268 へ更新。イメージ・他の env・secrets・ロールは変えていない
-- **`.aws/task-definition.json` への2行の追記は、ブランチ `feature/ml-bidirectional-sync`
-  にコミット済み・main へは未反映（2026-12-06 時点）。** GitHub Actions は main への push
-  ごとにこのファイルからタスク定義を作り直すので、**この追記が main に入る前に main へ
-  push すると、手で足した2行が落ちて通知が黙って止まる。** 次に main へ出すときは、
-  このブランチの追記を必ず先に取り込むこと。
-  **2026-12-09 時点でも未反映**（未 push は `c3a7bd5`・`58700a0` と 2026-12-09 の手順書の更新。
-  `2440b8d` は push 済みで main 未反映）。main へ出す前の手順は
-  [integration-token-rotation.md](./integration-token-rotation.md) 8章
+- **`.aws/task-definition.json` への2行の追記は 2026-12-10 に main へ反映済み**
+  （PR [#12](https://github.com/gakunavi/m2-management-system/pull/12) → タスク定義 `:269`。
+  同日 00:04 に LIGHT-0137 を保存して知らせが届くことを確認）。GitHub Actions は main への
+  push ごとにこのファイルからタスク定義を作り直すので、**この2行を消した状態で main へ
+  push すると、動いているタスクから2つが落ちて通知が黙って止まる。** 消さないこと。
+  確かめ方は [integration-token-rotation.md](./integration-token-rotation.md) 8章
 - 戻すときの順番: **先に `aws ecs update-service --cluster m2-cluster --service m2-service
   --task-definition m2-management-system:267`、そのあとで秘密を削除**。逆にすると
   タスクが起動できなくなる

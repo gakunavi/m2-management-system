@@ -61,9 +61,9 @@ ML管理システムと営業管理システム（m2）の間で使う Bearer �
 4. **Vercel の env を変えても、デプロイし直すまで効かない**
 5. **`ML_M2_WRITE_ENABLED` で ML の書き込みを止められるが、止めると決まりの書き戻しが
    控えに積まれず消える**（§3 の表）。**案B では外さない**
-6. **コードを変える回（案A の Phase 0）は、`.aws/task-definition.json` の未反映分を
-   先に main へ入れてからにする。** main への push で CI がタスク定義を
-   リポジトリのファイルから作り直すため（§8）
+6. **`.aws/task-definition.json` から `ML_WEBHOOK_URL` / `ML_WEBHOOK_SECRET` を
+   消さないこと。** main への push で CI がタスク定義をリポジトリのファイルから
+   作り直すため、消えていると本番から落ちる（§8）
 
 ### 本番の今の状態（2026-12-09 読むだけで確認）
 
@@ -397,43 +397,32 @@ aws ecs update-service --cluster m2-cluster --service m2-service --force-new-dep
 
 ---
 
-## 8. main に入れていないコミット（2026-12-09 確認）
+## 8. main への反映（2026-12-10 済み）
 
-`feature/ml-bidirectional-sync` には main 未反映のコミットが残っている
-（`origin/main` の先端は `9f1184c`）。数はこの手順書を直すたびに変わるので、
-**その時の数は毎回これで数える**（手順書自身のコミットも含まれる）。
+**未反映だった分は 2026-12-10 に全部 main に入った。** もう「main に入れ忘れると
+知らせが止まる」状態ではない。
 
-```bash
-git log --oneline origin/main..HEAD        # main 未反映
-git log --oneline origin/feature/ml-bidirectional-sync..HEAD   # まだ push していない分
-```
+| | |
+|---|---|
+| PR | [#12](https://github.com/gakunavi/m2-management-system/pull/12)（マージコミット `86de8ef`） |
+| 入った中身 | `.aws/task-definition.json` に `ML_WEBHOOK_URL` / `ML_WEBHOOK_SECRET` を足す8行 ＋ 手順書・控え。**プログラムの変更は無し** |
+| 本番 | CI がタスク定義 `m2-management-system:269` を作って `m2-service` を入れ替えた。`:268` との差は**イメージの版だけ**（secrets 13個・environment 6個は一致） |
+| 確かめ | 2026-12-10 00:04 に LIGHT-0137 を保存 → ML が1秒後に受け取って取り込めた（待ち・失敗 0件。ML 側で確認） |
 
-`2440b8d` は GitHub のブランチには届いていて main に入っていないだけ
-（2026-12-09 石井さん確認）。**本番に関わるのは下の `c3a7bd5` だけ**。
+### 次に main へ出すときの注意
 
-**案B では main に出さないので、今回これは触らない。** 次に main へ出すときの注意として残す。
+**`.aws/task-definition.json` から `ML_WEBHOOK_URL` / `ML_WEBHOOK_SECRET` を消さないこと。**
+この2つが消えた状態で main へ push すると、CI がリポジトリのファイルからタスク定義を
+作り直すので、**動いているタスクから2つが落ちて m2 → ML の知らせが黙って止まる**
+（§2 の「GitHub Actions がタスク定義を作り直す」）。
 
-| コミット | 中身 | main に入れないと |
-|---|---|---|
-| `c3a7bd5` | `.aws/task-definition.json` に `ML_WEBHOOK_URL` / `ML_WEBHOOK_SECRET` を足す + docs | **次に main へ push した時点で、本番のタスク定義からこの2つが落ちる**（CI がリポジトリのファイルからタスク定義を作り直す）→ m2 → ML の知らせが止まる |
-| `58700a0` | この手順書と docs のリンク | 手順書が共有されない（本番への影響は無い） |
-| `2440b8d` | ライト事業の着金ステータスを足す前の控え（`docs/backups/`）。**push 済み・main 未反映** | 控えが main に入らない（本番への影響は無い） |
-| 手順書の更新（2026-12-09・複数） | この手順書と `ml-sync-api.md` の記録 | 手順書が共有されない（本番への影響は無い） |
-
-**次に main へ出す前に必ずすること**（案B の作り直しとは別件。急がない）
-
-1. `feature/ml-bidirectional-sync` を push（石井さんが手で行う）
-2. PR を作って main へマージ（`c3a7bd5` を含めること）
-3. マージで CI が走る → 新しいタスク定義（:269 以降）が出る →
-   **動いているタスクに `ML_WEBHOOK_URL` / `ML_WEBHOOK_SECRET` が入っていることを確かめる**
+消えていないかは、マージ後にこれで見る（名前だけ。値は出ない）。
 
 ```bash
 aws ecs describe-task-definition --task-definition m2-management-system --query 'taskDefinition.containerDefinitions[0].secrets[].name' --output text
 ```
 
-4. m2 の画面で1項目保存 → ML の写しが変わる（知らせが生きている）
-
-これが済むまで、**main への push は `c3a7bd5` を含むものだけにする**。
+`ML_WEBHOOK_URL` と `ML_WEBHOOK_SECRET` が並んでいれば良い。
 
 ---
 
@@ -470,9 +459,9 @@ aws ecs describe-task-definition --task-definition m2-management-system --query 
 **カンマ区切りの複数値**に対応させる（`src/lib/integration-auth.ts`。候補それぞれに
 `timingSafeEqual`。長さ不一致は今と同じく false）。入れ替えが済んだら1本に戻す。
 
-- **Phase 0 を main へ push する前に、`.aws/task-definition.json` の未反映分（`c3a7bd5`）を
-  main に入れておくこと**（§8）。入れずに push すると `ML_WEBHOOK_URL` /
-  `ML_WEBHOOK_SECRET` がタスク定義から落ちて、m2 → ML の知らせが止まる
+- **`.aws/task-definition.json` の `ML_WEBHOOK_URL` / `ML_WEBHOOK_SECRET` を消さないまま
+  push すること**（§8）。消えていると、この push でタスク定義から2つが落ちて
+  m2 → ML の知らせが止まる
 - テストを足す（旧だけ→200・新だけ→200・両方の候補以外→401・空の候補は無視）
 
 ### 順番（止まる時間0秒・401ゼロ）
