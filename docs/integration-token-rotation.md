@@ -1,17 +1,22 @@
 # 連携トークンの入れ替え手順（案）
 
 ML管理システムと営業管理システム（m2）の間で使う Bearer トークン2本を入れ替えるときの
-段取り。**まだ実行していない案**。
+段取り。**まだ実行していない。やり方は案B で確定（2026-12-09）**。
 
 > 2026-12-06 石井さん：「ML の公開が落ち着いたあとで入れ替えます。今日は触らないでください。」
 > 2026-12-09 石井さん：「案A で、`m2/integration-api-token`（書き込み用）を作り直す準備を」
+> 2026-12-09 石井さん（同日・後）：「**案B で進めます**（Phase 0 のコードは書かない・main には
+> 出さない）。今 ML にログインできるのは石井さんだけで、窓のあいだ石井さんが ML の画面で
+> 保存しなければ、拾えない失敗は0件になるため。スタッフにアカウントを渡す前に済ませます」
 
 入れ替えが必要になった理由: 2026-12-06 の作業中、`~/.m2_env` の変数名を見るつもりで
 かけた `grep` が、書き込み用・読み出し用の両トークンの値をセッションのログへ出した。
 外部へは出ていないが、記録に残ったため入れ替える。
 
-**読み出し用も同じときに記録へ出ている。** 2026-12-09 の指示は書き込み用だけだが、
-この手順書は2本とも同じ回で入れ替える形で書いてある（§8 の決めてほしいこと）。
+**読み出し用も同じときに記録へ出ている。** 2本とも同じ回で入れ替える（2026-12-09 決定）。
+
+**当日やるのは §4（案B）**。案A は今回使わないので §10 に付録として残した
+（スタッフに ML のアカウントを渡したあとに入れ替えるなら案A が必要）。
 
 ---
 
@@ -52,10 +57,11 @@ ML管理システムと営業管理システム（m2）の間で使う Bearer �
 3. **ローリング中は新旧2本のタスクが同時に ALB に入る。** その間の呼び出しは当たったタスク
    次第で通る／401が混ざる（全滅ではなく断続）
 4. **Vercel の env を変えても、デプロイし直すまで効かない**
-5. **ML の書き込みは `ML_M2_WRITE_ENABLED` で止められる。** 窓の被害を「読み出しだけ」に絞れる
+5. **`ML_M2_WRITE_ENABLED` で ML の書き込みを止められるが、止めると決まりの書き戻しが
+   控えに積まれず消える**（§3 の表）。**案B では外さない**
 6. **コードを変える回（案A の Phase 0）は、`.aws/task-definition.json` の未反映分を
    先に main へ入れてからにする。** main への push で CI がタスク定義を
-   リポジトリのファイルから作り直すため（§7）
+   リポジトリのファイルから作り直すため（§8）
 
 ### 本番の今の状態（2026-12-09 読むだけで確認）
 
@@ -100,23 +106,349 @@ ML の公開し直しも、Vercel が切り替えるので ML の画面が止ま
 | 1日1回の取り込み（`m2-sync` 5:00 JST・`m2-movements-import` 5:30 JST） | 読み出し用 | 窓が重なれば失敗 | 次の日に取り込む。**窓を日中に取れば当たらない** |
 | **ML の画面で人が保存した書き込み** | 書き込み用 | 401 で失敗 | **拾えない。** 読んで → PATCH → 失敗なら ML も m2 も直さず、画面にエラーを出すだけ（控えに積まない）。もう一度保存してもらうしかない |
 
-- つまり**自動で拾えないのは「人がその場で保存した分」だけ**。これを0にするのが案A
+- つまり**自動で拾えないのは「人がその場で保存した分」だけ**。案B では、窓のあいだ
+  石井さんが ML の画面で保存しないことで0件にする（2026-12-09 決定）
 - 6回読めなかった知らせは**読み直しが1日1回に落ちる**。窓を長く取ると、窓が明けても
   すぐには追いつかない
 - **前提**: ML の `ML_CRON_JOBS` に `m2-events-retry` が入っていること。入っていない入口は
   呼ばれても `{"skipped":"disabled"}` で何もしない。**2026-12-09 時点の本番の値は未確認**
   （入れ替えの日に、ML 側で確かめてから始める）
 
+### 窓のあいだ `ML_M2_WRITE_ENABLED` を外すか → **外さない**（2026-12-09 コードで確認）
+
+「書き込みを止めておけば安全」ではない。**外すほうが拾えない分が増える**。
+
+| | 外さない（401 が返る） | 外す（`ML_M2_WRITE_ENABLED` を落とす） |
+|---|---|---|
+| ML 内での扱い | 401 は `kind: "unavailable"`（`toResult` の既定。`src/server/m2-api.ts`） | `kind: "blocked"`（`m2WriteBlock` が理由を返して送らない） |
+| 決まりの書き戻し | **控えに積まれて、5分ごとに送り直される** | **控えを作らない**（`queueRuleWrite` が `blocked` のとき `false` を返す。`src/server/m2-rule-writes.ts`）→ その分は消える |
+| 段階の送り | 控えの回数が増えて送り直される | 同じく送り直される（失敗として扱われる） |
+| ML の画面の文 | 「営業管理システムに保存できませんでした。少し待ってからもう一度試してください」＝**窓のあいだの正しい案内** | 「今は営業管理システムに書き込めない設定です。事業管理者に知らせてください」＝待てば直ると分からない |
+| 手間と窓の長さ | 無し | env の変更は公開し直しで初めて効くので、**公開し直しが2回増える**（窓がその分伸びる）。戻し忘れの危険もある |
+
+- `blocked` で控えを作らないのは、手元の確認用（ずっと書き込まない設定）で控えが
+  たまらないようにするための作り。**一時的な窓には向かない**
+- したがって案B では**フラグはそのままにして、401 を返させる**
+
 ---
 
-## 4. 案A（推奨）: 新旧どちらも受け付けられるようにしてから入れ替える（401ゼロ）
+## 4. 案B（今回これで行う）: m2 を替えてから ML を替える
+
+コードは直さない。main にも出さない。**m2 の秘密を替えてから ML を替えるまでの短い間だけ、
+ML → m2 の書き込み・読み出しが 401 になる**。その間、石井さんは ML の画面で保存しない。
+
+- 止まる時間: m2 の画面 **0秒** / ML の画面 0秒（ML 自身は動く）
+- 401 になるのは **ML → m2 の呼び出しだけ**。自動の分は §3 の拾いで追いつく
+- `ML_M2_WRITE_ENABLED` は**そのままにする**（§3 の表）
+
+### 窓の長さの見込み
+
+| 区間 | 何が起きるか | 時間 |
+|---|---|---|
+| `update-service` 直後〜約50秒 | 新しいタスクと古いタスクが並ぶ。ML の呼び出しは**当たったタスク次第で通る/401**（半分くらい通る） | 約50秒（2026-12-06 実測） |
+| 古いタスクが抜けてから、ML の公開し直しが終わるまで | **ML → m2 は全部 401** | **おおよそ30秒〜1分30秒**（ML 側の作業が ECS の入れ替えと重なるため） |
+| 公開し直しのあと | 元どおり | — |
+
+遅れが出ても**3分以内**に収まる見込み。ML 側が詰まったときは、m2 を旧の値へ戻せば
+いつでも窓を閉じられる（§7）。
+
+### 前日までにやること（窓を作らない作業）
+
+| # | 誰 | すること | 確かめ |
+|---|---|---|---|
+| A1 | ML の Code | `ML_CRON_JOBS` に `m2-events-retry` が入っているか確かめる。入っていなければ入れて公開し直す | 入口を1回叩いて `{"skipped":"disabled"}` でないこと |
+| A2 | m2 の Code | 2本の秘密の**今の版ID**を控える（読み出し用は1版しか無い。§7） | `list-secret-version-ids` の出力を控える |
+| A3 | m2 の Code | 新しい値を2本作る（§6）。600 のファイルに置く。**Vercel にはまだ入れない** | ファイルの長さが 64 |
+
+- **A3 で Vercel に先に入れないこと。** env は公開し直しで初めて効くので入れた時点では
+  何も起きないが、別の用でだれかが ML を公開し直すと**誰も見ていないところで窓が開く**
+- **値の渡し方**: ML の Code が同じ Mac から `aws secretsmanager get-secret-value` で直接読み、
+  パイプで `vercel` に渡す（値がチャット・記録・画面を通らない）。ML 側で AWS が使えない
+  場合だけ、600 のファイル経由で渡し、終わったら消す
+
+### 当日の手順（石井さんが「始めて」と言ってから）
+
+| # | 誰 | すること（コマンドは下） | 時間 | その手の確かめ | 失敗したときの戻し方 |
+|---|---|---|---|---|---|
+| 1 | m2 の Code | 旧の値をシェル変数に取る（**長さだけ**表示） | 10秒 | `len=64` が2本 | まだ何も変えていない。やり直すだけ |
+| 2 | m2 の Code | 2本の秘密に新しい値を書く（`put-secret-value` ×2）。**同時に `~/.m2_env` も新しい値へ**（§5 の確かめがこのファイルを読むため） | 30秒 | `VersionId` が返る | **本番はまだ動かない**（動いているタスクは古い値を持ったまま）。版ステージと `~/.m2_env` を戻すだけ |
+| 3 | m2 の Code | `update-service --force-new-deployment` → **ここから窓** | 10秒（返るまで） | `deployments` に新しい PRIMARY が出る | §7（旧の版へ戻す + もう一度 `force-new-deployment`） |
+| 4 | ML の Code | **3 の直後に**`M2_WRITE_TOKEN` / `M2_READONLY_TOKEN` を入れ替え → 公開し直し → **窓が閉じる** | 1分30秒〜2分 | 公開し直しが Ready | ML の env を旧へ戻して公開し直し（m2 も旧へ戻す） |
+| 5 | m2 の Code | 新で 200・旧で 401（**2本とも**） | 1分 | §5 の表どおり | 旧が 200 のまま → 古いタスクがまだ居る。1分待って再確認 |
+| 6 | 石井さん | ML の画面で1件直す（LIGHT-0137 の「中企庁申請者」など） | 2分 | m2 の画面に入っている + 変更履歴に `ML：<名前>` | 入らなければ 4 の戻し |
+| 7 | 石井さん | m2 の画面で1項目直す → ML の写しが変わる（知らせ1件） | 2分 | ML 側に入っている | 知らせは控えで再送される（最大5回） |
+| 8 | m2 の Code | §5 の読み出しをもう一度（落ち着いたあとの念押し） | 1分 | 新で 200 が2本・旧で 401 が2本 | — |
+| 9 | ML の Code | 窓のあいだに積まれた控えが 0 に戻ったこと（`ml.m2_events` / `ml.m2_rule_writes` / `ml.m2_outbox` の pending） | 5〜10分後 | 0件 | 残っていれば定期の入口を1回叩く |
+| 10 | 両方 | 新しい値のファイルを消す（`rm -P`）。シェル変数を `unset` | 10秒 | ファイルが無い | — |
+
+**1 と 5 のあいだ、石井さんは ML の画面で保存しない**（これが案B の前提）。
+
+- **3 を流す前に、ML の Code を待機させておく**（env の入れ替えコマンドを用意した状態で、
+  合図を待つ）。3 と 4 の間が開くほど窓が伸びる
+- **`~/.m2_env` を step 2 で替えるので、3 が終わるまでは「新 → 401」が正しい**
+  （まだ古い値のタスクが動いている）。3 のあとに 200 へ変わる
+
+### コマンド（m2 側）
+
+1（旧の値を控える。値は出さない）
+
+```bash
+OLD_W=$(aws secretsmanager get-secret-value --secret-id m2/integration-api-token --query SecretString --output text); OLD_R=$(aws secretsmanager get-secret-value --secret-id m2/integration-readonly-token --query SecretString --output text); echo "write len=${#OLD_W} read len=${#OLD_R}"
+```
+
+2（新しい値を書く。ファイル経由にして値をコマンド行に置かない）
+
+```bash
+aws secretsmanager put-secret-value --secret-id m2/integration-api-token --secret-string file://<書き込み用の新しい値のファイル>
+```
+
+```bash
+aws secretsmanager put-secret-value --secret-id m2/integration-readonly-token --secret-string file://<読み出し用の新しい値のファイル>
+```
+
+3（ECS に読ませる。**これをしないと秘密を替えても効かない**。§2 の 2）
+
+```bash
+aws ecs update-service --cluster m2-cluster --service m2-service --force-new-deployment --no-cli-pager --query 'service.deployments[].{status:status,desired:desiredCount,running:runningCount}'
+```
+
+安定したかを見る（`PRIMARY` が `COMPLETED`・`1/1` になる）
+
+```bash
+aws ecs describe-services --cluster m2-cluster --services m2-service --query 'services[0].deployments[].{st:status,ro:rolloutState,d:desiredCount,r:runningCount}' --output table
+```
+
+- **タスク定義の新規登録は不要**（:268 のまま。13個の秘密はどれも版を固定していない）
+- m2 の画面は止まらない（`minimumHealthyPercent=100`）
+
+### ML の Code に渡す依頼文
+
+```
+【ML管理システム（ml-management-system）で作業】
+
+営業管理システムの連携トークン2本（書き込み用・読み出し用）を作り直します。
+案B（m2 を替えてから ML を替える）で、ML → 営業管理システムが数十秒〜1分30秒ほど 401 になります。
+本番の秘密・値は画面・記録に出さないでください。
+
+■ 前日までに
+1. 本番の ML_CRON_JOBS に m2-events-retry が入っているか確かめてください。
+   入っていなければ入れて公開し直してください（これは窓と関係なく先に）。
+2. M2_WRITE_TOKEN / M2_READONLY_TOKEN の入れ替えコマンドだけ用意し、**まだ実行しない**。
+   env を先に替えると、別の公開し直しで誰も見ていないところで窓が開きます。
+
+■ 当日（営業管理システム側から「替えました」の合図が来たら、すぐに）
+3. 2本の env を新しい値に替えて、公開し直してください。新しい値は、同じ Mac の
+   aws secretsmanager get-secret-value から直接パイプで渡し、画面・記録に出さないでください。
+   （AWS が使えなければ、600 のファイルで渡すので言ってください）
+4. 公開し直しが終わったら合図をください。
+5. そのあと、ML の画面から1件書いて 200・1回読んで 200 を確かめてください。
+6. 5〜10分後、窓のあいだに積まれた控えが 0 に戻ったことを確かめてください
+   （ml.m2_events / ml.m2_rule_writes / ml.m2_outbox の pending）。
+   残っていれば m2-events-retry の入口を1回叩いてください。
+
+■ 守ること
+ML_M2_WRITE_ENABLED は外さないでください（外すと決まりの書き戻しが控えに積まれず消えます）。
+本番の DB の中身は変えないでください。値は画面・記録に出さないでください。
+
+■ 報告に書くこと
+直した範囲／影響した範囲／確かめたこと／未確認のこと。
+```
+
+### 後始末
+
+| 対象 | すること |
+|---|---|
+| `~/.m2_env`（600） | `M2_API_TOKEN_PROD` / `M2_API_TOKEN_READ_PROD` を新しい値へ（2本とも入っている。2026-12-09 確認）。**当日の step 2 で替える** |
+| 新しい値の一時ファイル | `rm -P` で消す。シェル変数も `unset` |
+| `~/.ml-release/prod.env`（600） | **今回のトークンは入っていない**（入っているのは `M2_WEBHOOK_SECRET` ほか。2026-12-09 確認）。ML 側の手順書どおり、公開が落ち着いたら消す |
+
+---
+
+## 5. 確かめ方
+
+値を画面に出さないため、トークンは環境変数に入れて使う（`~/.m2_env` を `source` する）。
+**どれもデータを変えない読み出し**。
+
+**新しい合言葉 → 200**
+
+```bash
+set -a; . ~/.m2_env; set +a; curl -s -o /dev/null -w 'write=%{http_code}\n' -H "Authorization: Bearer $M2_API_TOKEN_PROD" "$M2_API_BASE_PROD/api/integrations/customers?mo_no=MO-139"
+```
+
+```bash
+set -a; . ~/.m2_env; set +a; curl -s -o /dev/null -w 'read=%{http_code}\n' -H "Authorization: Bearer $M2_API_TOKEN_READ_PROD" "$M2_API_BASE_PROD/api/integrations/projects/LIGHT-0137"
+```
+
+**古い合言葉 → 401**
+
+旧の値は、新しい値を入れる**前**にシェルの変数へ取っておく（画面に出さない）。
+
+```bash
+OLD_W=$(aws secretsmanager get-secret-value --secret-id m2/integration-api-token --query SecretString --output text); OLD_R=$(aws secretsmanager get-secret-value --secret-id m2/integration-readonly-token --query SecretString --output text); echo "write len=${#OLD_W} read len=${#OLD_R}"
+```
+
+```bash
+set -a; . ~/.m2_env; set +a; curl -s -o /dev/null -w 'old-write=%{http_code}\n' -H "Authorization: Bearer $OLD_W" "$M2_API_BASE_PROD/api/integrations/customers?mo_no=MO-139"; curl -s -o /dev/null -w 'old-read=%{http_code}\n' -H "Authorization: Bearer $OLD_R" "$M2_API_BASE_PROD/api/integrations/projects/LIGHT-0137"
+```
+
+**案B の 5 では、2本とも `401`**（新しい値は `200`）。まだ `200` が返るなら、古いタスクが
+まだ抜けていないか、秘密を読ませる再デプロイが済んでいない（§2 の 2）。
+確かめ終わったら `unset OLD_W OLD_R`（シェルも閉じる）。
+
+案A（§10）の 3 では `old=200`（両方受け付ける）・7 で `401` になる。
+
+**ML → m2 の書き込み1件**
+
+ML の画面で、影響の小さい案件の「中企庁申請者」を直す → m2 の画面で変わっている →
+ML で元に戻す。または段階「購入代金の着金確認」を開始→未着手に戻す（着金ステータスが
+`2_請求書送付済` → `3_請求書未送付`）。**どちらも石井さんが操作する**。
+
+**m2 → ML の知らせ1件**
+
+m2 の画面で同じ案件を1項目保存 → ML の写しが数秒で変わる。詰まりが無いことは
+ML 側で `ml.m2_events`（`processed_at` が入って `result=ok`）と
+m2 側で `integration_outbox_events`（`status=sent`）を見る。
+
+**窓が明けたあとの確かめ（案B の 9）**
+
+ML の `/api/cron/m2-events-retry` を手で1回呼び（POST・`CRON_SECRET`）、読み直しと
+書き戻しのやり直しが0件になること。`ml.m2_rule_writes` と `ml.m2_outbox` に
+残っていないこと。
+
+---
+
+## 6. 新しい値の作り方と扱い
+
+```bash
+openssl rand -hex 32
+```
+
+- 64文字。今の2本と同じ形（JSON ではなく文字列1本）
+- **値は画面・報告・コミット・docs・チャットに出さない。** Secrets Manager と Vercel に
+  直接入れる。ファイルに落とすなら 600 でリポジトリ外に置き、入れ終わったら消す
+- `put-secret-value` は `--secret-string file://…` を使い、値をコマンド行に置かない
+
+```bash
+aws secretsmanager put-secret-value --secret-id m2/integration-api-token --secret-string file://<新しい値のファイル>
+```
+
+- 案B は1本の値をそのまま書く（改行を入れない）。案A（§10）のときだけ「新,旧」の1行を作る
+
+---
+
+## 7. 戻し方
+
+**m2（旧の値へ）**
+
+```bash
+aws secretsmanager list-secret-version-ids --secret-id m2/integration-api-token
+```
+
+```bash
+aws secretsmanager update-secret-version-stage --secret-id m2/integration-api-token --version-stage AWSCURRENT --move-to-version-id <旧の版ID> --remove-from-version-id <新の版ID>
+```
+
+```bash
+aws ecs update-service --cluster m2-cluster --service m2-service --force-new-deployment
+```
+
+**最後の再デプロイを忘れると、値を戻しても効かない**（§2 の 2）。タスク定義は :268 の
+ままで良い（秘密の ARN は版を固定していない）。
+
+- `AWSPREVIOUS` は**1つ前だけ**。案B は秘密を1回だけ書くので、旧の値がそのまま
+  `AWSPREVIOUS` に入る（ステージを戻すだけで済む）。案A（§10）は2回書くため、
+  `旧` だけの版へは版IDを指定して戻す（`list-secret-version-ids` に残っている）
+- **`m2/integration-readonly-token` は今1版しか無い**（`AWSPREVIOUS` が無い）。
+  入れ替えると今の値が `AWSPREVIOUS` になり、そこから戻せる。入れ替える前に
+  版IDを控えておくこと
+- 案B ではコードを出さないので、main を revert する必要は無い
+
+**ML**: Vercel の env を旧の値に戻して公開し直す。
+
+- **`ML_M2_WRITE_ENABLED` を外して止めるのは最後の手**。外すと決まりの書き戻しが控えに
+  積まれず消える（§3 の表）。窓を閉じたいだけなら、**m2 を旧の値に戻すほうが安全**
+  （ML 側は何も触らずに元へ戻る）
+
+---
+
+## 8. main に入れていないコミット（2026-12-09 確認）
+
+`feature/ml-bidirectional-sync` には main 未反映のコミットが残っている
+（`origin/main` の先端は `9f1184c`）。数はこの手順書を直すたびに変わるので、
+**その時の数は毎回これで数える**（手順書自身のコミットも含まれる）。
+
+```bash
+git log --oneline origin/main..HEAD        # main 未反映
+git log --oneline origin/feature/ml-bidirectional-sync..HEAD   # まだ push していない分
+```
+
+`2440b8d` は GitHub のブランチには届いていて main に入っていないだけ
+（2026-12-09 石井さん確認）。**本番に関わるのは下の `c3a7bd5` だけ**。
+
+**案B では main に出さないので、今回これは触らない。** 次に main へ出すときの注意として残す。
+
+| コミット | 中身 | main に入れないと |
+|---|---|---|
+| `c3a7bd5` | `.aws/task-definition.json` に `ML_WEBHOOK_URL` / `ML_WEBHOOK_SECRET` を足す + docs | **次に main へ push した時点で、本番のタスク定義からこの2つが落ちる**（CI がリポジトリのファイルからタスク定義を作り直す）→ m2 → ML の知らせが止まる |
+| `58700a0` | この手順書と docs のリンク | 手順書が共有されない（本番への影響は無い） |
+| `2440b8d` | ライト事業の着金ステータスを足す前の控え（`docs/backups/`）。**push 済み・main 未反映** | 控えが main に入らない（本番への影響は無い） |
+| 手順書の更新（2026-12-09・複数） | この手順書と `ml-sync-api.md` の記録 | 手順書が共有されない（本番への影響は無い） |
+
+**次に main へ出す前に必ずすること**（案B の作り直しとは別件。急がない）
+
+1. `feature/ml-bidirectional-sync` を push（石井さんが手で行う）
+2. PR を作って main へマージ（`c3a7bd5` を含めること）
+3. マージで CI が走る → 新しいタスク定義（:269 以降）が出る →
+   **動いているタスクに `ML_WEBHOOK_URL` / `ML_WEBHOOK_SECRET` が入っていることを確かめる**
+
+```bash
+aws ecs describe-task-definition --task-definition m2-management-system --query 'taskDefinition.containerDefinitions[0].secrets[].name' --output text
+```
+
+4. m2 の画面で1項目保存 → ML の写しが変わる（知らせが生きている）
+
+これが済むまで、**main への push は `c3a7bd5` を含むものだけにする**。
+
+---
+
+## 9. 決まったこと／まだ決めていないこと
+
+**決まったこと（2026-12-09 石井さん）**
+
+| # | 決めごと | 決定 |
+|---|---|---|
+| 1 | 読み出し用も同じ回で替えるか | **同じ回で替える** |
+| 2 | 案A か案B か | **案B**（コードを直さない・main に出さない）。`ML_M2_WRITE_ENABLED` は**外さない**（§3） |
+| 3 | やる日時 | **12/10 の日中**。ML の朝の取り込み（5:00〜6:15 JST）とその確かめが済んだあと、石井さんが「始めて」と言ってから |
+| 4 | 誰が流すか | AWS は営業管理システムの Code、Vercel は ML の Code。石井さんは ML の画面で1件保存して確かめる |
+
+**まだ決めていないこと**
+
+| # | 決めること | 補足 |
+|---|---|---|
+| 5 | 窓のあいだ、ML の画面で保存しないでいてもらえるか | 案B の前提。数十秒〜1分30秒（長くて3分）。この間に ML の画面で保存すると、その1件だけ失敗する（控えに積まれない。§3） |
+
+### 別件: `ML_WEBHOOK_SECRET`（m2 → ML の署名鍵）
+
+- `m2/ml-webhook-secret`。こちらは検証するのが ML 側なので、**ML が新旧2つの鍵で
+  検証できるようにしてから m2 を切り替える**と署名エラーが出ない。向きが逆なだけで
+  考え方は案A と同じ
+- この鍵は**このMacの `~/.ml-release/prod.env`（600）にも入っている**（2026-12-09 確認）。
+  ML 側の手順書では公開の日のあとに消す予定のファイル。入れ替えるときはここも対象
+
+---
+
+## 10. 付録: 案A（今回は使わない）
+
+新旧どちらも受け付けられるようにしてから入れ替える（401ゼロ）。
+**スタッフに ML のアカウントを渡したあとに入れ替えるなら、こちらが必要**（窓のあいだに誰が保存するか分からないため）。
 
 **Phase 0（コード・PR 1本）**: `INTEGRATION_API_TOKEN` / `INTEGRATION_READONLY_TOKEN` を
 **カンマ区切りの複数値**に対応させる（`src/lib/integration-auth.ts`。候補それぞれに
 `timingSafeEqual`。長さ不一致は今と同じく false）。入れ替えが済んだら1本に戻す。
 
 - **Phase 0 を main へ push する前に、`.aws/task-definition.json` の未反映分（`c3a7bd5`）を
-  main に入れておくこと**（§7）。入れずに push すると `ML_WEBHOOK_URL` /
+  main に入れておくこと**（§8）。入れずに push すると `ML_WEBHOOK_URL` /
   `ML_WEBHOOK_SECRET` がタスク定義から落ちて、m2 → ML の知らせが止まる
 - テストを足す（旧だけ→200・新だけ→200・両方の候補以外→401・空の候補は無視）
 
@@ -143,151 +475,3 @@ ML の公開し直しも、Vercel が切り替えるので ML の画面が止ま
 - 戻す間も新旧を受け付けるので、切り戻しでも401が出ない
 
 ---
-
-## 5. 確かめ方
-
-値を画面に出さないため、トークンは環境変数に入れて使う（`~/.m2_env` を `source` する）。
-**どれもデータを変えない読み出し**。
-
-**新しい合言葉 → 200**
-
-```bash
-set -a; . ~/.m2_env; set +a; curl -s -o /dev/null -w 'write=%{http_code}\n' -H "Authorization: Bearer $M2_API_TOKEN_PROD" "$M2_API_BASE_PROD/api/integrations/customers?mo_no=MO-139"
-```
-
-```bash
-set -a; . ~/.m2_env; set +a; curl -s -o /dev/null -w 'read=%{http_code}\n' -H "Authorization: Bearer $M2_API_TOKEN_READ_PROD" "$M2_API_BASE_PROD/api/integrations/projects/LIGHT-0137"
-```
-
-**古い合言葉 → 401**
-
-旧の値は、新しい値を入れる**前**にシェルの変数へ取っておく（画面に出さない）。
-
-```bash
-OLD_WRITE=$(aws secretsmanager get-secret-value --secret-id m2/integration-api-token --query SecretString --output text); echo "len=${#OLD_WRITE}"
-```
-
-```bash
-set -a; . ~/.m2_env; set +a; curl -s -o /dev/null -w 'old=%{http_code}\n' -H "Authorization: Bearer $OLD_WRITE" "$M2_API_BASE_PROD/api/integrations/customers?mo_no=MO-139"
-```
-
-案A の 3 では `old=200`（両方受け付ける）・7 では `old=401` になること。
-確かめ終わったら `unset OLD_WRITE`（シェルも閉じる）。
-
-**ML → m2 の書き込み1件**
-
-ML の画面で、影響の小さい案件の「中企庁申請者」を直す → m2 の画面で変わっている →
-ML で元に戻す。または段階「購入代金の着金確認」を開始→未着手に戻す（着金ステータスが
-`2_請求書送付済` → `3_請求書未送付`）。**どちらも石井さんが操作する**。
-
-**m2 → ML の知らせ1件**
-
-m2 の画面で同じ案件を1項目保存 → ML の写しが数秒で変わる。詰まりが無いことは
-ML 側で `ml.m2_events`（`processed_at` が入って `result=ok`）と
-m2 側で `integration_outbox_events`（`status=sent`）を見る。
-
-**窓が明けたあとの確かめ（案B のときだけ）**
-
-ML の `/api/cron/m2-events-retry` を手で1回呼び（POST・`CRON_SECRET`）、読み直しと
-書き戻しのやり直しが0件になること。`ml.m2_rule_writes` と `ml.m2_outbox` に
-残っていないこと。
-
----
-
-## 6. 新しい値の作り方と扱い
-
-```bash
-openssl rand -hex 32
-```
-
-- 64文字。今の2本と同じ形（JSON ではなく文字列1本）
-- **値は画面・報告・コミット・docs・チャットに出さない。** Secrets Manager と Vercel に
-  直接入れる。ファイルに落とすなら 600 でリポジトリ外に置き、入れ終わったら消す
-- `put-secret-value` は `--secret-string file://…` を使い、値をコマンド行に置かない
-
-```bash
-aws secretsmanager put-secret-value --secret-id m2/integration-api-token --secret-string file://<新しい値のファイル>
-```
-
-- 案A の 2 では「新,旧」の1行を作る（改行を入れない）。6 では「新」だけの1行
-
----
-
-## 7. 戻し方
-
-**m2（旧の値へ）**
-
-```bash
-aws secretsmanager list-secret-version-ids --secret-id m2/integration-api-token
-```
-
-```bash
-aws secretsmanager update-secret-version-stage --secret-id m2/integration-api-token --version-stage AWSCURRENT --move-to-version-id <旧の版ID> --remove-from-version-id <新の版ID>
-```
-
-```bash
-aws ecs update-service --cluster m2-cluster --service m2-service --force-new-deployment
-```
-
-**最後の再デプロイを忘れると、値を戻しても効かない**（§2 の 2）。タスク定義は :268 の
-ままで良い（秘密の ARN は版を固定していない）。
-
-- `AWSPREVIOUS` は**1つ前だけ**。案A は秘密を2回書く（`新,旧` → `新`）ので、2回目のあとに
-  戻せるのは `新,旧` までで、`旧` だけの版へは版IDを指定して戻す（`list-secret-version-ids`
-  に残っている）
-- **`m2/integration-readonly-token` は今1版しか無い**（`AWSPREVIOUS` が無い）。
-  入れ替えると今の値が `AWSPREVIOUS` になり、そこから戻せる。入れ替える前に
-  版IDを控えておくこと
-- 案A の Phase 0（コード）まで戻すなら、main を revert して CI を回す。**そのときも
-  `.aws/task-definition.json` の内容が本番へ出る**ので、`c3a7bd5` が main に入っていること
-
-**ML**: Vercel の env を旧の値に戻して公開し直す。急ぐときは `ML_M2_WRITE_ENABLED` を
-外して書き込みだけ止める（読み出しは続く）。
-
----
-
-## 8. main に入れていないコミット（2026-12-09 確認）
-
-`feature/ml-bidirectional-sync` に、**main 未反映のコミットが4つ**ある
-（`origin/main` の先端は `9f1184c`。どれも push していない。4つめはこの手順書の更新そのもの）。
-
-| コミット | 中身 | main に入れないと |
-|---|---|---|
-| `c3a7bd5` | `.aws/task-definition.json` に `ML_WEBHOOK_URL` / `ML_WEBHOOK_SECRET` を足す + docs | **次に main へ push した時点で、本番のタスク定義からこの2つが落ちる**（CI がリポジトリのファイルからタスク定義を作り直す）→ m2 → ML の知らせが止まる |
-| `58700a0` | この手順書と docs のリンク | 手順書が共有されない（本番への影響は無い） |
-| `2440b8d` | ライト事業の着金ステータスを足す前の控え（`docs/backups/`） | 控えが共有されない（本番への影響は無い） |
-| （先頭） | この手順書の更新（2026-12-09） | 手順書が共有されない（本番への影響は無い） |
-
-**次に main へ出す前に必ずすること**
-
-1. `feature/ml-bidirectional-sync` を push（石井さんが手で行う）
-2. PR を作って main へマージ（`c3a7bd5` を含めること）
-3. マージで CI が走る → 新しいタスク定義（:269 以降）が出る →
-   **動いているタスクに `ML_WEBHOOK_URL` / `ML_WEBHOOK_SECRET` が入っていることを確かめる**
-
-```bash
-aws ecs describe-task-definition --task-definition m2-management-system --query 'taskDefinition.containerDefinitions[0].secrets[].name' --output text
-```
-
-4. m2 の画面で1項目保存 → ML の写しが変わる（知らせが生きている）
-
-これが済むまで、**main への push は `c3a7bd5` を含むものだけにする**。
-
----
-
-## 9. まだ決めていないこと（石井さんに決めてほしいこと）
-
-| # | 決めること | 補足 |
-|---|---|---|
-| 1 | **読み出し用（`m2/integration-readonly-token`）も同じ回で入れ替えるか** | 2本とも同じ記録に出ている。別の回にすると、案A の Phase 0（コード）と ML の公開し直しを2回ずつやることになる。**同じ回を勧める** |
-| 2 | **案A の Phase 0（複数値対応のコード）を入れるか、案B で3〜5分の窓を受け入れるか** | 案B は ML の画面で保存した分が失敗する（§3 の最後の行）。案A なら0件 |
-| 3 | **やる日時** | 日中（ML の1日1回の取り込みは 5:00・5:30 JST）。石井さんが ML で1件読み／書きを確かめられる時間に。`c3a7bd5` の main 反映（§8）が先 |
-| 4 | **誰がどのコマンドを流すか** | m2 の AWS（`put-secret-value`・`update-service`）/ ML の Vercel（`env update`・公開し直し）/ `~/.m2_env` の差し替え / ML の画面での1件確認。新しい値を作る人（`openssl rand`）も決める |
-
-### 別件: `ML_WEBHOOK_SECRET`（m2 → ML の署名鍵）
-
-- `m2/ml-webhook-secret`。こちらは検証するのが ML 側なので、**ML が新旧2つの鍵で
-  検証できるようにしてから m2 を切り替える**と署名エラーが出ない。向きが逆なだけで
-  考え方は案A と同じ
-- この鍵は**このMacの `~/.ml-release/prod.env`（600）にも入っている**（2026-12-09 確認）。
-  ML 側の手順書では公開の日のあとに消す予定のファイル。入れ替えるときはここも対象

@@ -925,8 +925,8 @@ ML の本番（`https://ml.oogosho.com/api/integrations/m2/events`）公開に�
   ごとにこのファイルからタスク定義を作り直すので、**この追記が main に入る前に main へ
   push すると、手で足した2行が落ちて通知が黙って止まる。** 次に main へ出すときは、
   このブランチの追記を必ず先に取り込むこと。
-  **2026-12-09 時点でも未反映**（このブランチの未 push のコミットは `c3a7bd5`・`58700a0`・
-  `2440b8d` と、2026-12-09 の手順書の更新）。main へ出す前の手順は
+  **2026-12-09 時点でも未反映**（未 push は `c3a7bd5`・`58700a0` と 2026-12-09 の手順書の更新。
+  `2440b8d` は push 済みで main 未反映）。main へ出す前の手順は
   [integration-token-rotation.md](./integration-token-rotation.md) 8章
 - 戻すときの順番: **先に `aws ecs update-service --cluster m2-cluster --service m2-service
   --task-definition m2-management-system:267`、そのあとで秘密を削除**。逆にすると
