@@ -15,6 +15,7 @@ import {
   getKpiDefinition,
   getActiveFieldKeys,
   calculateKpiBatchForBusiness,
+  UNDATED_MONTH,
 } from '@/lib/revenue-helpers';
 import type { DashboardSummary, BusinessSummaryItem, KpiSummaryItem } from '@/types/dashboard';
 import type { ProjectFieldDefinition } from '@/types/dynamic-fields';
@@ -217,10 +218,13 @@ export async function GET(request: NextRequest) {
               // 単月モード: current vs previous
               const currentActual = monthMap?.get(currentMonth) || { actualValue: 0, projectCount: 0 };
               const previousActual = monthMap?.get(previousMonth) || { actualValue: 0, projectCount: 0 };
-              currentTotal = currentActual.actualValue;
-              currentCount = currentActual.projectCount;
-              previousTotal = previousActual.actualValue;
-              previousCount = previousActual.projectCount;
+              // 計上月が空の案件（includeUndated の KPI だけ入っている）は、どの月を見ていても数える。
+              // 前月にも同じだけ足すので、前月比には影響しない
+              const undated = monthMap?.get(UNDATED_MONTH) || { actualValue: 0, projectCount: 0 };
+              currentTotal = currentActual.actualValue + undated.actualValue;
+              currentCount = currentActual.projectCount + undated.projectCount;
+              previousTotal = previousActual.actualValue + undated.actualValue;
+              previousCount = previousActual.projectCount + undated.projectCount;
             } else {
               // 範囲モード: 全月を合算
               if (monthMap) {

@@ -33,6 +33,8 @@ const ProfitSection = dynamic(
 import { BusinessSummaryList } from '@/components/features/dashboard/business-summary-list';
 import { PartnerRanking } from '@/components/features/dashboard/partner-ranking';
 import { KpiTabSelector } from '@/components/features/dashboard/kpi-tab-selector';
+import { UnitPriceNote } from '@/components/features/dashboard/unit-price-note';
+import type { ProjectFieldDefinition } from '@/types/dynamic-fields';
 import { BusinessDocumentSection } from '@/components/features/dashboard/business-document-section';
 import { AnnouncementBanner } from '@/components/features/announcement/announcement-banner';
 import { TaskDashboardWidget } from '@/components/features/dashboard/task-dashboard-widget';
@@ -49,6 +51,7 @@ interface BusinessData {
   id: number;
   businessConfig: {
     kpiDefinitions?: KpiDefinition[];
+    projectFields?: ProjectFieldDefinition[];
   } | null;
 }
 
@@ -236,7 +239,15 @@ function BusinessDashboard({ businessId }: { businessId: number }) {
       )}
 
       {/* KPIサマリーカード + 推移グラフを近接配置 */}
-      <KpiSummaryCards data={summary} isLoading={summaryLoading} kpiUnit={currentKpi?.unit} />
+      {/* 型ごとの単価（設定している事業だけ） */}
+      <UnitPriceNote projectFields={businessData?.businessConfig?.projectFields ?? []} />
+
+      <KpiSummaryCards
+        data={summary}
+        isLoading={summaryLoading}
+        kpiUnit={currentKpi?.unit}
+        kpiCardLabel={currentKpi?.cardLabel}
+      />
 
       <RevenueTrendChart
         data={trend}

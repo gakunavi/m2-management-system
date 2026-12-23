@@ -1,5 +1,6 @@
 import type { FormFieldDef, ColumnDef, CellEditConfig, FilterDef } from '@/types/config';
 import type { EntityFieldDefinition } from '@/types/dynamic-fields';
+import { isServerDerivedField } from '@/lib/derived-fields';
 
 // ============================================
 // DynamicFieldOptions: エンティティ種別に応じた動的生成オプション
@@ -54,7 +55,7 @@ export function buildFormFields(
 ): FormFieldDef[] {
   const o = resolveOptions(opts);
   return fields
-    .filter((f) => f.type !== 'formula') // formula型はフォームに表示しない
+    .filter((f) => !isServerDerivedField(f)) // 数式・自動入力はフォームに表示しない
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((field) => {
       const base: FormFieldDef = {
@@ -145,7 +146,8 @@ export function buildDynamicColumns(
             return formatDynamicValue(val, field.type);
           },
         }),
-        ...(readOnly ? {} : {
+        // 自動入力（型ごとの単価など）はサーバーが決める値なので、一覧からも直せない
+        ...(readOnly || field.autoFill ? {} : {
           edit: buildDynamicCellEdit(field),
           ...(o.doubleClickToEdit ? { doubleClickToEdit: true } : {}),
           customPatch: {
@@ -309,7 +311,7 @@ export function buildDynamicCsvColumns(
   fields: EntityFieldDefinition[]
 ): CsvTemplateColumn[] {
   return fields
-    .filter((f) => f.type !== 'formula') // formula型はCSVインポート対象外
+    .filter((f) => !isServerDerivedField(f)) // 数式・自動入力はCSVインポート対象外
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((field) => ({
       key: field.key,
@@ -346,7 +348,7 @@ export function extractCustomData(
 ): Record<string, unknown> {
   const customData: Record<string, unknown> = {};
   for (const field of fields) {
-    if (field.type === 'formula') continue; // formula型はスキップ
+    if (isServerDerivedField(field)) continue; // 数式・自動入力はスキップ
     const formKey = `${dataKey}.${field.key}`;
     if (formKey in formData) {
       customData[field.key] = formData[formKey];

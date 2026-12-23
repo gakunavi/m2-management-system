@@ -7,7 +7,7 @@ import { handleApiError, ApiError } from '@/lib/error-handler';
 import { formatProject } from '@/lib/format-project';
 import { generateProjectNo, createInitialMovements } from '@/lib/project-helpers';
 import { latchRevenueConfirmation } from '@/lib/revenue-confirm-latch';
-import { computeAllFormulas } from '@/lib/formula-evaluator';
+import { deriveCustomData } from '@/lib/derived-fields';
 import { notifyProjectChangedToMl } from '@/lib/ml-scope';
 import { userActor } from '@/lib/update-actor';
 import type { ProjectFieldDefinition } from '@/types/dynamic-fields';
@@ -68,10 +68,13 @@ export async function POST(
     // formula フィールドは保存値をそのまま持ち込まず再計算する（POST と同じ扱い）
     const bizConfig = business.businessConfig as { projectFields?: ProjectFieldDefinition[] } | null;
     const projectFields = bizConfig?.projectFields ?? [];
-    let customData = (source.projectCustomData ?? {}) as Record<string, unknown>;
-    if (projectFields.some((f) => f.type === 'formula')) {
-      customData = { ...customData, ...computeAllFormulas(projectFields, customData) };
-    }
+    // 自動入力（型ごとの単価）はコピー元の値をそのまま持つ。コピー元が確定済みでも
+    // 写しは同じ単価で始め、未確定なら次に保存したとき・単価改定のときに入れ直される。
+    const sourceCustomData = (source.projectCustomData ?? {}) as Record<string, unknown>;
+    const customData = deriveCustomData(projectFields, sourceCustomData, {
+      existing: sourceCustomData,
+      frozen: true,
+    });
 
     const created = await prisma.$transaction(async (tx) => {
       const projectNo = await generateProjectNo(tx, source.businessId);

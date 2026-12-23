@@ -15,6 +15,11 @@ import { generateProjectNo, createInitialMovements } from '@/lib/project-helpers
 import { getBusinessPartnerScope } from '@/lib/revenue-helpers';
 import { applyProjectListFilters, matchesCustomFieldFilters } from '@/lib/project-filters';
 import { computeAllFormulas } from '@/lib/formula-evaluator';
+import {
+  deriveCustomData,
+  missingForRevenueConfirm,
+  revenueConfirmBlockedMessage,
+} from '@/lib/derived-fields';
 import { notifyProjectChangedToMl } from '@/lib/ml-scope';
 import { userActor } from '@/lib/update-actor';
 import {
@@ -399,10 +404,18 @@ export async function POST(request: NextRequest) {
     // formula フィールドの計算結果を永続化
     const bizConfig = business?.businessConfig as { projectFields?: ProjectFieldDefinition[] } | null;
     const projectFields = bizConfig?.projectFields ?? [];
-    let customDataForCreate = (data.projectCustomData as Record<string, unknown>) ?? {};
-    if (projectFields.some((f) => f.type === 'formula')) {
-      const formulaResults = computeAllFormulas(projectFields, customDataForCreate);
-      customDataForCreate = { ...customDataForCreate, ...formulaResults };
+    // 自動入力（型ごとの単価など）→ 数式 の順に解決する
+    const customDataForCreate = deriveCustomData(
+      projectFields,
+      (data.projectCustomData as Record<string, unknown>) ?? {},
+    );
+
+    // 収益確定のステータスで作るときは、必要な項目が空なら止める（0 円で確定させない）
+    if (statusDef.isRevenueConfirmed) {
+      const missing = missingForRevenueConfirm(projectFields, customDataForCreate);
+      if (missing.length > 0) {
+        throw ApiError.badRequest(revenueConfirmBlockedMessage(statusDef.statusLabel, missing));
+      }
     }
 
     // トランザクションで採番 + 作成 + ムーブメント生成

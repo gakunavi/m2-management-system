@@ -6,6 +6,8 @@ import { prisma } from '@/lib/prisma';
 import { handleApiError, ApiError } from '@/lib/error-handler';
 import { formatBusiness } from '@/lib/format-business';
 import { getBusinessIdsForUser } from '@/lib/revenue-helpers';
+import { autoFillRulesChanged, rederiveUnconfirmedProjects } from '@/lib/derived-fields';
+import type { ProjectFieldDefinition } from '@/types/dynamic-fields';
 
 // ============================================
 // 入力バリデーションスキーマ
@@ -106,6 +108,8 @@ export async function PATCH(
 
     // businessConfig のディープマージ（既存キーを保持）
     let mergedConfig = undefined;
+    // 自動入力の表（型ごとの単価など）が今回変わったか。変わったら未確定の案件を入れ直す
+    let autoFillFieldsToRederive: ProjectFieldDefinition[] | null = null;
     if (newBusinessConfig !== undefined) {
       const currentFull = await prisma.business.findUnique({
         where: { id: businessId },
@@ -113,6 +117,12 @@ export async function PATCH(
       });
       const existingFull = (currentFull?.businessConfig ?? {}) as Record<string, unknown>;
       mergedConfig = { ...existingFull, ...newBusinessConfig };
+
+      const fieldsBefore = (existingFull.projectFields ?? []) as ProjectFieldDefinition[];
+      const fieldsAfter = ((mergedConfig as Record<string, unknown>).projectFields ?? []) as ProjectFieldDefinition[];
+      if (autoFillRulesChanged(fieldsBefore, fieldsAfter)) {
+        autoFillFieldsToRederive = fieldsAfter;
+      }
     }
 
     const updated = await prisma.business.update({
@@ -124,6 +134,12 @@ export async function PATCH(
         updatedBy: user.id,
       },
     });
+
+    // 単価の表を変えたら、未確定の案件だけ新しい単価に入れ直す。
+    // 確定済み（revenueConfirmedAt あり）は触らない——手数料の凍結と同じ考え方。
+    if (autoFillFieldsToRederive) {
+      await rederiveUnconfirmedProjects(prisma, businessId, autoFillFieldsToRederive);
+    }
 
     return NextResponse.json({ success: true, data: formatBusiness(updated) });
   } catch (error) {

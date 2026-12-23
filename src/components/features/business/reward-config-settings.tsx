@@ -7,6 +7,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import { Button } from '@/components/ui/button';
 import { RewardSettingInput } from './reward-setting-input';
+import { UnitPriceSettings } from './unit-price-settings';
 import type { ProjectFieldDefinition } from '@/types/dynamic-fields';
 import type { RewardSlots, RewardSetting } from '@/lib/reward-slots';
 import type { CompanyShareConfig } from '@/lib/company-share';
@@ -26,6 +27,8 @@ interface RewardConfig {
   paymentTiming: PaymentTiming;
   closingDay?: number | null;
   companyShare?: CompanyShareConfig;
+  /** 自社取り分が無い事業（代理店へ払うだけ）。ダッシュボードに収益の区画を出さない */
+  noCompanyShare?: boolean;
 }
 
 interface BusinessData {
@@ -157,6 +160,8 @@ export function RewardConfigSettings({ entityId }: Props) {
 
   return (
     <div className="space-y-6 max-w-2xl">
+      <UnitPriceSettings entityId={entityId} />
+
       <p className="text-sm text-muted-foreground">
         代理店への報酬の事業デフォルトを設定します。代理店ごと・案件ごとに個別の上書きが可能です。
       </p>
@@ -300,6 +305,20 @@ export function RewardConfigSettings({ entityId }: Props) {
           <p className="text-xs text-muted-foreground mt-1">
             未設定のままだと自社売上は計上されず、ダッシュボードに収益カードは表示されません。
           </p>
+          <label className="flex items-start gap-2 mt-3 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={config.noCompanyShare === true}
+              onChange={(e) => setConfig((prev) => ({ ...prev, noCompanyShare: e.target.checked }))}
+            />
+            <span>
+              この事業には自社取り分が無い（代理店へ支払うだけ）
+              <span className="block text-xs text-muted-foreground">
+                チェックすると、この事業のダッシュボードに「収益（自社売上・粗利）」の区画を出しません。
+              </span>
+            </span>
+          </label>
         </div>
 
         <div className="pl-2 space-y-1">

@@ -10,6 +10,8 @@ interface Props {
   isLoading?: boolean;
   kpiUnit?: string;
   hideAchievementRate?: boolean;
+  /** 選んでいる KPI の見出し（KpiDefinition.cardLabel）。あればそのまま使う */
+  kpiCardLabel?: string;
 }
 
 interface KpiCard {
@@ -26,10 +28,10 @@ const accentColors = [
   'border-l-success',
 ];
 
-function buildCards(data: DashboardSummary, kpiUnit?: string, hideAchievementRate?: boolean): KpiCard[] {
+function buildCards(data: DashboardSummary, kpiUnit?: string, hideAchievementRate?: boolean, kpiCardLabel?: string): KpiCard[] {
   // KPIサマリーからラベルを取得（あれば）、なければデフォルト「売上」
   const primaryKpi = data.kpiSummaries?.[0];
-  const revenueLabel = primaryKpi?.label ? `${primaryKpi.label}実績` : '売上実績';
+  const revenueLabel = kpiCardLabel || (primaryKpi?.label ? `${primaryKpi.label}実績` : '売上実績');
 
   const cards: KpiCard[] = [
     {
@@ -74,7 +76,7 @@ function ChangeIcon({ type }: { type: 'positive' | 'negative' | 'neutral' }) {
   return <Minus className="h-3.5 w-3.5" />;
 }
 
-export const KpiSummaryCards = memo(function KpiSummaryCards({ data, isLoading, kpiUnit, hideAchievementRate }: Props) {
+export const KpiSummaryCards = memo(function KpiSummaryCards({ data, isLoading, kpiUnit, hideAchievementRate, kpiCardLabel }: Props) {
   const cardCount = hideAchievementRate ? 2 : 3;
   const gridCols = hideAchievementRate ? 'lg:grid-cols-2' : 'lg:grid-cols-3';
 
@@ -92,7 +94,7 @@ export const KpiSummaryCards = memo(function KpiSummaryCards({ data, isLoading, 
     );
   }
 
-  const cards = buildCards(data, kpiUnit, hideAchievementRate);
+  const cards = buildCards(data, kpiUnit, hideAchievementRate, kpiCardLabel);
 
   return (
     <div className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${gridCols}`}>

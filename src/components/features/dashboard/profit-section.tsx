@@ -156,6 +156,9 @@ export const ProfitSection = memo(function ProfitSection({ data, isLoading, show
     );
   }
 
+  // 自社取り分が無い事業（代理店へ払うだけ）は、設定への案内も出さない
+  if (data?.notApplicable) return null;
+
   // 自社取り分が未設定の事業しかない場合は、誤解を招く 0 円/マイナス粗利を出さず
   // 設定への導線だけを示す
   if (!data || !data.enabled) {

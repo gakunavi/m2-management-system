@@ -16,7 +16,12 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { ApiError } from '@/lib/error-handler';
 import { createNotificationsForUsers } from '@/lib/notification-helper';
-import { computeAllFormulas } from '@/lib/formula-evaluator';
+import {
+  deriveCustomData,
+  hasAutoFillFields,
+  missingForRevenueConfirm,
+  revenueConfirmBlockedMessage,
+} from '@/lib/derived-fields';
 import type { ProjectFieldDefinition } from '@/types/dynamic-fields';
 import { rewardSlotsSchema } from '@/lib/reward-slots';
 import { companyShareSchema } from '@/lib/company-share';
@@ -139,11 +144,14 @@ export async function applyProjectUpdate(
   // 代理店支払手数料の収益確定ラッチ: isRevenueConfirmed なステータスに変わった時点で自動セット。
   // 既にセット済みなら触らない（ステータスを戻しても自動では外れない）。
   let autoRevenueConfirmedAt: Date | undefined;
-  if (projectSalesStatus && projectSalesStatus !== existing.projectSalesStatus) {
+  const statusChanging = !!projectSalesStatus && projectSalesStatus !== existing.projectSalesStatus;
+  let newStatusDefinition: { statusLabel: string; isRevenueConfirmed: boolean } | null = null;
+  if (statusChanging) {
     const statusDefinition = await prisma.businessStatusDefinition.findFirst({
       where: { businessId: existing.businessId, statusCode: projectSalesStatus, statusIsActive: true },
     });
     if (!statusDefinition) throw ApiError.badRequest('指定された営業ステータスが見つかりません');
+    newStatusDefinition = statusDefinition;
     statusChangedAt = new Date();
     if (statusDefinition.isRevenueConfirmed && !existing.revenueConfirmedAt) {
       autoRevenueConfirmedAt = statusChangedAt;
@@ -152,21 +160,42 @@ export async function applyProjectUpdate(
 
   // projectCustomData のディープマージ
   let mergedCustomData: Record<string, unknown> | undefined;
-  if (newCustomData !== undefined) {
+  if (newCustomData !== undefined || statusChanging) {
     const existingCustomData = (existing.projectCustomData ?? {}) as Record<string, unknown>;
-    mergedCustomData = { ...existingCustomData, ...newCustomData };
-
-    // formula フィールドの計算結果を永続化（ポータル・ダッシュボード等で正確な値を読めるようにする）
-    const bizForFormula = await prisma.business.findUnique({
+    const bizForFields = await prisma.business.findUnique({
       where: { id: existing.businessId },
       select: { businessConfig: true },
     });
-    const formulaBizConfig = bizForFormula?.businessConfig as { projectFields?: ProjectFieldDefinition[] } | null;
-    const formulaFields = formulaBizConfig?.projectFields ?? [];
-    if (formulaFields.some((f) => f.type === 'formula')) {
-      const formulaResults = computeAllFormulas(formulaFields, mergedCustomData);
-      for (const [k, v] of Object.entries(formulaResults)) {
-        mergedCustomData[k] = v;
+    const bizFieldConfig = bizForFields?.businessConfig as { projectFields?: ProjectFieldDefinition[] } | null;
+    const projectFields = bizFieldConfig?.projectFields ?? [];
+
+    // 自動入力（型ごとの単価など）→ 数式 の順に解決して永続化する
+    // （ポータル・ダッシュボード等で正確な値を読めるようにする）。
+    // 確定済みの案件は単価を入れ直さない（事業マスタの改定で確定額が動かないように）。
+    // ステータスだけを変える保存でも、自動入力のある事業では入れ直す
+    // （確定する瞬間の単価を必ず案件に持たせるため）。
+    if (newCustomData !== undefined || hasAutoFillFields(projectFields)) {
+      mergedCustomData = deriveCustomData(
+        projectFields,
+        { ...existingCustomData, ...(newCustomData ?? {}) },
+        { existing: existingCustomData, frozen: existing.revenueConfirmedAt != null },
+      );
+    }
+
+    // 収益確定のステータスにする（またはそのステータスのまま中身を直す）とき、
+    // 必要な項目が空なら保存を止める。0 円のまま確定するのを防ぐ。
+    if (projectFields.some((f) => f.requiredOnRevenueConfirm)) {
+      const resultingStatus = statusChanging
+        ? newStatusDefinition
+        : await prisma.businessStatusDefinition.findFirst({
+            where: { businessId: existing.businessId, statusCode: existing.projectSalesStatus, statusIsActive: true },
+            select: { statusLabel: true, isRevenueConfirmed: true },
+          });
+      if (resultingStatus?.isRevenueConfirmed) {
+        const missing = missingForRevenueConfirm(projectFields, mergedCustomData ?? existingCustomData);
+        if (missing.length > 0) {
+          throw ApiError.badRequest(revenueConfirmBlockedMessage(resultingStatus.statusLabel, missing));
+        }
       }
     }
   }

@@ -22,6 +22,15 @@ export interface KpiDefinition {
   dateField: string;
   isPrimary: boolean;
   sortOrder: number;
+  /**
+   * 計上月（dateField）が空の案件も数えるか。既定は数えない。
+   * true のとき、月が空の案件は「いま見ている期間」に含める（カード・パイプライン・代理店別ランキング）。
+   * 月ごとの推移グラフには載らない（どの月にも置けないため）。
+   * 進行中の案件は月がまだ決まっていないことが多い事業（ロケ営業）で、見込みが画面から消えないようにする。
+   */
+  includeUndated?: boolean;
+  /** ダッシュボードのカードの見出し。指定があればそのまま使う（無ければ従来どおり） */
+  cardLabel?: string;
 }
 
 // --- 売上目標 ---
@@ -158,6 +167,8 @@ export interface ProfitProjectRow {
 export interface ProfitResponse {
   /** 自社取り分が設定済みの事業が1つ以上あるか。false なら画面に収益を出さない */
   enabled: boolean;
+  /** 事業を1つに絞っていて、その事業に自社取り分が無い（代理店へ払うだけ）。画面は区画ごと出さない */
+  notApplicable?: boolean;
   currentMonth: string;
   /** グラフの対象年度（4月開始） */
   year: number;
