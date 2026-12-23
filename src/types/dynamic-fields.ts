@@ -28,6 +28,22 @@ export interface EntityFieldDefinition {
   showOnProject?: boolean;
   /** 案件ムーブメントの案件情報欄に表示するか（案件フィールドのみ） */
   showOnMovement?: boolean;
+  /**
+   * number型のみ: 別の選択項目の値に応じて、保存時にサーバーが値を入れる（型ごとの単価など）。
+   * 人は入力しない（フォーム・インライン編集・CSV取り込みに出さない）。
+   * 解決と凍結の規則は src/lib/derived-fields.ts。
+   */
+  autoFill?: AutoFillRule;
+  /** 収益確定のステータスにするとき、この項目が空なら保存を止める */
+  requiredOnRevenueConfirm?: boolean;
+}
+
+/** 選択項目の値 → 入れる数値 の対応表 */
+export interface AutoFillRule {
+  /** 参照する選択項目のキー（例: reward_type） */
+  sourceField: string;
+  /** 選択肢 → 値（例: { 'クロージング型': 72000 }）。表に無い選択肢・未選択は null */
+  values: Record<string, number>;
 }
 
 /**

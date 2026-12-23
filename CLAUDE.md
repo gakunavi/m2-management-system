@@ -121,6 +121,19 @@ grep -r "customerDetailConfig" src/app/ src/components/
 
 解決の入口は `resolveEffectiveCompanyShare` / `settingForNode` / `effectiveRewardBaseField` / `effectiveCompanyShareBaseField` に集約されている。**料率を読む新しいコードはこれらを経由すること**（`config.shotBaseField` を直接読むと凍結が効かない）。`tests/lib/reward-snapshot.test.ts` に検証あり。
 
+### 自動入力の項目と、収益確定時の必須（ロケ営業 LOCA）
+
+2026-12-24 石井さん。LOCA は「報酬の型」で設置手数料の単価が決まる（クロージング型 72,000円／トスアップ型 48,000円・税別）。
+
+- **単価は案件項目の定義に持つ**（`EntityFieldDefinition.autoFill = { sourceField, values }`）。事業マスタ→代理店支払手数料設定の「型ごとの単価」で直す。案件には保存のたびにサーバーが数値で入れる——**送られてきた値は使わない**（フォーム・一覧・CSV からは入力できない）
+- **解決の入口は `src/lib/derived-fields.ts` の `deriveCustomData`**（自動入力 → 数式の順）。案件のカスタム項目を保存する新しい経路は `computeAllFormulas` を直接呼ばずにここを通すこと。通さないと単価が入らない
+- **収益確定済みの案件は入れ直さない**（`frozen`）。事業マスタで単価を変えたら、未確定の案件だけ `rederiveUnconfirmedProjects` で入れ直す。確定済みで動くのは、その案件の型を変えたときだけ
+- **設置済にするときの必須は項目の印 `requiredOnRevenueConfirm`**。収益確定ステータスにする保存（PATCH・POST・CSV）で、印の付いた項目が空なら止める。印の編集画面は無い（設定スクリプトで付ける）
+- **見込みは数式項目**（`coalesce(unit_count, desired_unit_count)`）。`coalesce` は最初の空でない値を返す
+- **KPI の `includeUndated`**: 計上月が空の案件も「いま見ている期間」に数える（カード・パイプライン・代理店別ランキング。推移グラフには載らない）。**印の無い事業では今までどおり月が空の案件は数えない**。`cardLabel` はカードの見出し——無い事業は今までどおり「最初の KPI の名前＋実績」
+- **`rewardConfig.noCompanyShare`**: 自社取り分が無い事業の印。ダッシュボードの収益区画を案内文ごと出さない
+- LOCA の設定を移したスクリプトは `scripts/loca-operations-config.js`（dump / dry / apply / rollback）
+
 ### 一覧の状態管理（EntityListTemplate）
 
 - **URLが正**: 絞り込み・検索・ソート・ページ・表示件数・**選択中のビューID（`?view=`）** を `useEntityList` がURLに同期する。戻る操作・ブックマークでの復元がこれで成立する

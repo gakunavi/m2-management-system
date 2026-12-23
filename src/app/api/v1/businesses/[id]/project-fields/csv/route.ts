@@ -211,7 +211,14 @@ export async function POST(
 
     // マージ: 既存 Map を CSV エントリで上書きまたは追加
     for (const { key, entry, isUpdate } of csvEntries) {
-      existingMap.set(key, entry as unknown as Record<string, unknown>);
+      // CSV に列の無い印（型ごとの単価の表・収益確定時の必須）は既存の値を保つ。
+      // 落とすと、項目を取り込み直しただけで単価の自動入力が止まる。
+      const prev = existingMap.get(key);
+      existingMap.set(key, {
+        ...(entry as unknown as Record<string, unknown>),
+        ...(prev?.autoFill && entry.type === 'number' ? { autoFill: prev.autoFill } : {}),
+        ...(prev?.requiredOnRevenueConfirm ? { requiredOnRevenueConfirm: prev.requiredOnRevenueConfirm } : {}),
+      });
       if (isUpdate) {
         results.updated++;
       } else {

@@ -435,6 +435,9 @@ export function injectFormulaValues(
 // KPI 実績集計（汎用）
 // ============================================
 
+/** 計上月が空の案件をまとめる入れ物のキー（KpiDefinition.includeUndated のときだけ使う） */
+export const UNDATED_MONTH = '';
+
 export interface KpiMonthlyActual {
   month: string;
   actualValue: number;
@@ -487,8 +490,10 @@ export async function calculateKpiMonthlyActuals(
   const monthMap = new Map<string, { value: number; count: number }>();
 
   for (const project of projects) {
-    const month = getRevenueMonth(project, kpi.dateField);
-    if (!month || month < startMonth || month > endMonth) continue;
+    const dated = getRevenueMonth(project, kpi.dateField);
+    if (!dated && !kpi.includeUndated) continue;
+    if (dated && (dated < startMonth || dated > endMonth)) continue;
+    const month = dated ?? UNDATED_MONTH;
 
     const entry = monthMap.get(month) || { value: 0, count: 0 };
 
@@ -575,11 +580,13 @@ export async function calculateKpiBatchForBusiness(
         if (!filters.includes(project.projectSalesStatus)) continue;
       }
 
-      const month = getRevenueMonth(
+      const dated = getRevenueMonth(
         project as unknown as ProjectForRevenue,
         kpi.dateField,
       );
-      if (!month || !targetMonths.includes(month)) continue;
+      if (!dated && !kpi.includeUndated) continue;
+      if (dated && !targetMonths.includes(dated)) continue;
+      const month = dated ?? UNDATED_MONTH;
 
       const entry = monthMap.get(month) || { actualValue: 0, projectCount: 0 };
 

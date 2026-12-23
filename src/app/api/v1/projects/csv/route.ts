@@ -14,6 +14,12 @@ import { notifyProjectsChangedToMl } from '@/lib/ml-scope';
 import { userActor } from '@/lib/update-actor';
 import { computeAllFormulas } from '@/lib/formula-evaluator';
 import { applyProjectListFilters, matchesCustomFieldFilters } from '@/lib/project-filters';
+import {
+  deriveCustomData,
+  isServerDerivedField,
+  missingForRevenueConfirm,
+  revenueConfirmBlockedMessage,
+} from '@/lib/derived-fields';
 import type { ProjectFieldDefinition } from '@/types/dynamic-fields';
 
 // 固定ヘッダー定義
@@ -344,8 +350,10 @@ export async function POST(request: NextRequest) {
     // 営業ステータスを取得（コード・ラベル両方で引けるマップ）
     const statusDefs = await prisma.businessStatusDefinition.findMany({
       where: { businessId, statusIsActive: true },
-      select: { statusCode: true, statusLabel: true },
+      select: { statusCode: true, statusLabel: true, isRevenueConfirmed: true },
     });
+    const statusDefByCode = new Map(statusDefs.map((s) => [s.statusCode, s]));
+    const hasConfirmRequiredFields = projectFields.some((f) => f.requiredOnRevenueConfirm);
     const statusCodeSet = new Set(statusDefs.map((s) => s.statusCode));
     const statusLabelToCode: Record<string, string> = {};
     for (const s of statusDefs) {
@@ -495,10 +503,10 @@ export async function POST(request: NextRequest) {
             continue;
           }
 
-          // 動的フィールドデータの構築（formula型はスキップ）
-          const customData: Record<string, unknown> = {};
+          // 動的フィールドデータの構築（数式・自動入力は人が入れる値ではないのでスキップ）
+          let customData: Record<string, unknown> = {};
           for (const field of projectFields) {
-            if (field.type === 'formula') continue;
+            if (isServerDerivedField(field)) continue;
             const val = row[`custom_${field.key}`];
             if (val !== undefined && val !== '') {
               if (field.type === 'number') {
@@ -512,13 +520,19 @@ export async function POST(request: NextRequest) {
             }
           }
 
-          // formula フィールドの計算結果を注入
-          if (projectFields.some((f) => f.type === 'formula')) {
-            const formulaResults = computeAllFormulas(projectFields, customData);
-            for (const [k, v] of Object.entries(formulaResults)) {
-              customData[k] = v;
-            }
-          }
+          // 自動入力（型ごとの単価など）→ 数式 の順に解決（新規作成で使う。更新はマージ後にやり直す）
+          customData = deriveCustomData(projectFields, customData);
+
+          // 収益確定のステータスで取り込む行は、必要な項目が空なら止める（0 円で確定させない）
+          const rowStatusDef = statusDefByCode.get(salesStatus);
+          const blockIfIncomplete = (data: Record<string, unknown>): boolean => {
+            if (!hasConfirmRequiredFields || !rowStatusDef?.isRevenueConfirmed) return false;
+            const missing = missingForRevenueConfirm(projectFields, data);
+            if (missing.length === 0) return false;
+            results.errors.push(`行${lineNo}: ${revenueConfirmBlockedMessage(rowStatusDef.statusLabel, missing)}`);
+            results.skipped++;
+            return true;
+          };
 
           const baseData = {
             projectSalesStatus: salesStatus,
@@ -560,6 +574,7 @@ export async function POST(request: NextRequest) {
               projectSalesStatus: string;
               version: number;
               projectCustomData: unknown;
+              revenueConfirmedAt: Date | null;
             } | null = null;
 
             if (projectNoInput) {
@@ -569,7 +584,7 @@ export async function POST(request: NextRequest) {
                   projectNo: projectNoInput,
                   projectIsActive: true,
                 },
-                select: { id: true, projectSalesStatus: true, version: true, projectCustomData: true },
+                select: { id: true, projectSalesStatus: true, version: true, projectCustomData: true, revenueConfirmedAt: true },
               });
             }
 
@@ -581,22 +596,20 @@ export async function POST(request: NextRequest) {
                   projectIsActive: true,
                 },
                 orderBy: { createdAt: 'desc' },
-                select: { id: true, projectSalesStatus: true, version: true, projectCustomData: true },
+                select: { id: true, projectSalesStatus: true, version: true, projectCustomData: true, revenueConfirmedAt: true },
               });
             }
 
             if (existingProject) {
               // 既存のcustomDataとマージ（CSVにないフィールドは既存値を保持）
               const existingCustomData = (existingProject.projectCustomData as Record<string, unknown>) ?? {};
-              const mergedCustomData = { ...existingCustomData, ...customData };
-
-              // マージ後の formula 再計算
-              if (projectFields.some((f) => f.type === 'formula')) {
-                const formulaResults = computeAllFormulas(projectFields, mergedCustomData);
-                for (const [k, v] of Object.entries(formulaResults)) {
-                  mergedCustomData[k] = v;
-                }
-              }
+              // マージ後に自動入力・数式を解決し直す。確定済みの案件は単価を入れ直さない
+              const mergedCustomData = deriveCustomData(
+                projectFields,
+                { ...existingCustomData, ...customData },
+                { existing: existingCustomData, frozen: existingProject.revenueConfirmedAt != null },
+              );
+              if (blockIfIncomplete(mergedCustomData)) continue;
 
               const statusChanged = existingProject.projectSalesStatus !== salesStatus;
               await tx.project.update({
@@ -618,6 +631,7 @@ export async function POST(request: NextRequest) {
               touchedProjectIds.push(existingProject.id);
               results.updated++;
             } else {
+              if (blockIfIncomplete(customData)) continue;
               const projectNo = await generateProjectNo(tx, businessId);
               const created = await tx.project.create({
                 data: {

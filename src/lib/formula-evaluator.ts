@@ -8,6 +8,8 @@
  *   - 数値リテラル: 123, 1.5, .5
  *   - 単項マイナス: -price
  *   - フィールド参照: [a-z_][a-z0-9_]* 形式
+ *   - 関数: coalesce(a, b, ...) … 左から順に見て、最初に値のある（null でない）ものを返す。
+ *     全部 null なら null。「設置台数。空なら設置希望台数」のような見込みの計算に使う
  *
  * 参照先が null/undefined → 結果も null
  * ゼロ除算 → null
@@ -19,7 +21,10 @@ import type { ProjectFieldDefinition } from '@/types/dynamic-fields';
 // トークナイザー
 // ============================================
 
-type TokenType = 'NUMBER' | 'IDENT' | 'PLUS' | 'MINUS' | 'MUL' | 'DIV' | 'LPAREN' | 'RPAREN' | 'EOF';
+type TokenType = 'NUMBER' | 'IDENT' | 'PLUS' | 'MINUS' | 'MUL' | 'DIV' | 'LPAREN' | 'RPAREN' | 'COMMA' | 'EOF';
+
+/** 使える関数名。識別子の直後に '(' が来たときだけ関数として扱う */
+const FUNCTION_NAMES = new Set(['coalesce']);
 
 interface Token {
   type: TokenType;
@@ -70,6 +75,7 @@ function tokenize(formula: string): Token[] {
       case '/': tokens.push({ type: 'DIV', value: '/' }); break;
       case '(': tokens.push({ type: 'LPAREN', value: '(' }); break;
       case ')': tokens.push({ type: 'RPAREN', value: ')' }); break;
+      case ',': tokens.push({ type: 'COMMA', value: ',' }); break;
       default:
         throw new Error(`不正な文字: '${ch}'`);
     }
@@ -158,7 +164,25 @@ class Parser {
     return this.primary();
   }
 
-  // primary = NUMBER | IDENT | '(' expr ')'
+  // coalesce(expr, expr, ...): 最初に null でない引数の値。全部 null なら null。
+  // null の判定はパーサー全体で1つのフラグなので、引数ごとに立て直して見る。
+  private coalesce(): number {
+    this.consume('LPAREN');
+    const outer = this.nullEncountered;
+    let result: number | null = null;
+    for (;;) {
+      this.nullEncountered = false;
+      const value = this.expr();
+      if (result === null && !this.nullEncountered) result = value;
+      if (this.peek().type !== 'COMMA') break;
+      this.consume();
+    }
+    this.consume('RPAREN');
+    this.nullEncountered = outer || result === null;
+    return result ?? 0;
+  }
+
+  // primary = NUMBER | IDENT | IDENT '(' args ')' | '(' expr ')'
   private primary(): number {
     const token = this.peek();
 
@@ -171,6 +195,10 @@ class Parser {
 
     if (token.type === 'IDENT') {
       this.consume();
+      if (this.peek().type === 'LPAREN') {
+        if (!FUNCTION_NAMES.has(token.value)) throw new Error(`不明な関数: ${token.value}`);
+        return this.coalesce();
+      }
       const fieldValue = this.values[token.value];
       if (fieldValue == null) {
         this.nullEncountered = true;
@@ -225,7 +253,8 @@ export function extractFieldReferences(formula: string): string[] {
   try {
     const tokens = tokenize(formula);
     return tokens
-      .filter((t) => t.type === 'IDENT')
+      // 直後が '(' の識別子は関数名なので項目の参照に数えない
+      .filter((t, i) => t.type === 'IDENT' && tokens[i + 1]?.type !== 'LPAREN')
       .map((t) => t.value)
       .filter((v, i, arr) => arr.indexOf(v) === i); // 重複除去
   } catch {

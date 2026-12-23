@@ -108,8 +108,10 @@ export async function GET(request: NextRequest) {
           { id: 0, projectExpectedCloseMonth: p.projectExpectedCloseMonth, projectCustomData: p.projectCustomData },
           dateField,
         );
-        if (!month) continue;
-        if (monthParam) {
+        if (!month) {
+          // 計上月が空の案件は、KPI が includeUndated のときだけ載せる
+          if (!kpiDef?.includeUndated) continue;
+        } else if (monthParam) {
           if (month !== monthParam) continue;
         } else {
           if (startMonthParam && month < startMonthParam) continue;

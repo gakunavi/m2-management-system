@@ -108,11 +108,14 @@ export async function GET(request: NextRequest) {
 
     // 事業ごとの dateField を解決（月フィルター用）
     const kpiDateFieldMap = new Map<number, string>();
+    // 計上月が空の案件も載せる事業（KPI の includeUndated）
+    const includeUndatedBiz = new Set<number>();
     for (const biz of businesses) {
       const kpi = kpiKey
         ? getKpiDefinition(biz.businessConfig, kpiKey)
         : getPrimaryKpiDefinition(biz.businessConfig);
       kpiDateFieldMap.set(biz.id, kpi?.dateField ?? 'projectExpectedCloseMonth');
+      if (kpi?.includeUndated) includeUndatedBiz.add(biz.id);
     }
 
     // アクティブ案件を取得
@@ -153,8 +156,9 @@ export async function GET(request: NextRequest) {
           { id: 0, projectExpectedCloseMonth: p.projectExpectedCloseMonth, projectCustomData: p.projectCustomData },
           dateField,
         );
-        if (!month) continue;
-        if (monthParam) {
+        if (!month) {
+          if (!includeUndatedBiz.has(p.businessId)) continue;
+        } else if (monthParam) {
           if (month !== monthParam) continue;
         } else {
           if (startMonthParam && month < startMonthParam) continue;

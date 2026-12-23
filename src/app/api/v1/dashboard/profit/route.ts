@@ -126,7 +126,7 @@ export async function GET(request: NextRequest) {
 
     const businesses = await prisma.business.findMany({
       where: businessWhere,
-      select: { id: true, businessName: true },
+      select: { id: true, businessName: true, businessConfig: true },
       orderBy: { businessSortOrder: 'asc' },
     });
 
@@ -150,8 +150,15 @@ export async function GET(request: NextRequest) {
     const configured = perBusiness.filter((r) => r.months !== null);
     if (configured.length === 0) {
       const empty = toTotals([]);
+      // 事業を1つに絞っていて、その事業が「自社取り分なし」（代理店へ払うだけ）なら、
+      // 設定への案内も出さない。未設定（入れ忘れ）とは区別する。
+      const onlyBiz = targetBusinessId !== null ? businesses[0] : undefined;
+      const rewardConfigRaw = (onlyBiz?.businessConfig as { rewardConfig?: { noCompanyShare?: unknown } } | null)
+        ?.rewardConfig;
+      const notApplicable = rewardConfigRaw?.noCompanyShare === true;
       const response: ProfitResponse = {
         enabled: false,
+        ...(notApplicable ? { notApplicable: true } : {}),
         currentMonth: periodLabelMonth(period),
         year,
         months: [],
