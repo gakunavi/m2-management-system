@@ -18,6 +18,8 @@ import { ApiError } from '@/lib/error-handler';
 import { createNotificationsForUsers } from '@/lib/notification-helper';
 import {
   deriveCustomData,
+  hasPartnerDefaultFields,
+  loadPartnerDefaults,
   hasAutoFillFields,
   missingForRevenueConfirm,
   revenueConfirmBlockedMessage,
@@ -160,7 +162,9 @@ export async function applyProjectUpdate(
 
   // projectCustomData のディープマージ
   let mergedCustomData: Record<string, unknown> | undefined;
-  if (newCustomData !== undefined || statusChanging) {
+  // 担当代理店を付け替える保存では、代理店の基本の値（報酬の型など）を取り直す
+  const partnerChanging = updateData.partnerId !== undefined && updateData.partnerId !== existing.partnerId;
+  if (newCustomData !== undefined || statusChanging || partnerChanging) {
     const existingCustomData = (existing.projectCustomData ?? {}) as Record<string, unknown>;
     const bizForFields = await prisma.business.findUnique({
       where: { id: existing.businessId },
@@ -174,11 +178,18 @@ export async function applyProjectUpdate(
     // 確定済みの案件は単価を入れ直さない（事業マスタの改定で確定額が動かないように）。
     // ステータスだけを変える保存でも、自動入力のある事業では入れ直す
     // （確定する瞬間の単価を必ず案件に持たせるため）。
-    if (newCustomData !== undefined || hasAutoFillFields(projectFields)) {
+    if (newCustomData !== undefined || hasAutoFillFields(projectFields) || hasPartnerDefaultFields(projectFields)) {
+      // 代理店の基本は更新後の代理店で引く（DB はまだ更新前）
+      const partnerDefaults = await loadPartnerDefaults(
+        prisma,
+        projectFields,
+        existing.businessId,
+        updateData.partnerId !== undefined ? updateData.partnerId : existing.partnerId,
+      );
       mergedCustomData = deriveCustomData(
         projectFields,
         { ...existingCustomData, ...(newCustomData ?? {}) },
-        { existing: existingCustomData, frozen: existing.revenueConfirmedAt != null },
+        { existing: existingCustomData, frozen: existing.revenueConfirmedAt != null, partnerDefaults },
       );
     }
 

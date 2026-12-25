@@ -36,6 +36,24 @@ export interface EntityFieldDefinition {
   autoFill?: AutoFillRule;
   /** 収益確定のステータスにするとき、この項目が空なら保存を止める */
   requiredOnRevenueConfirm?: boolean;
+  /**
+   * select型の案件項目のみ: 代理店ごとの「基本の値」を初期値にする（報酬の型など）。
+   * 基本の値は代理店×事業のリンクに持ち、案件ではそれを初期値にして案件ごとに変えられる。
+   * 解決の規則は src/lib/derived-fields.ts。
+   */
+  partnerDefault?: PartnerDefaultRule;
+}
+
+/** 代理店ごとの基本の値を案件の初期値にする規則 */
+export interface PartnerDefaultRule {
+  /** 代理店×事業リンクの link_custom_data 上のキー（例: default_reward_type） */
+  linkKey: string;
+  /**
+   * 案件の project_custom_data 上の印のキー（例: reward_type_is_override）。
+   * true = この案件だけの設定（代理店の基本を変えても動かさない）。
+   * 無い／false = 代理店の基本どおり。既存の「案件別の報酬上書き」と同じ考え方。
+   */
+  overrideFlagKey: string;
 }
 
 /** 選択項目の値 → 入れる数値 の対応表 */

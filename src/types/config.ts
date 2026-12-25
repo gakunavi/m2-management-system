@@ -442,6 +442,16 @@ export type FormFieldDef = {
   fileUpload?: FileUploadConfig;
   /** エンティティ選択設定（type='entity-select' の場合必須） */
   entitySelect?: EntitySelectConfig;
+  /**
+   * select のみ: 代理店ごとの基本の値を初期値にする案件項目（報酬の型など）。
+   * フォームの代理店（partnerId）を選ぶと、その代理店の基本が入る。
+   */
+  partnerDefault?: {
+    /** 案件項目のキー（例: reward_type） */
+    fieldKey: string;
+    /** 「この案件だけの設定」の印のフォームキー（例: projectCustomData.reward_type_is_override） */
+    overrideFlagFormKey: string;
+  };
   /** フォームデータに応じて表示/非表示を切り替える条件 */
   visibleWhen?: (formData: Record<string, unknown>) => boolean;
   /** 郵便番号から住所自動入力。住所フィールドのキーを指定 */

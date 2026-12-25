@@ -17,6 +17,7 @@ import { applyProjectListFilters, matchesCustomFieldFilters } from '@/lib/projec
 import { computeAllFormulas } from '@/lib/formula-evaluator';
 import {
   deriveCustomData,
+  loadPartnerDefaults,
   missingForRevenueConfirm,
   revenueConfirmBlockedMessage,
 } from '@/lib/derived-fields';
@@ -405,9 +406,12 @@ export async function POST(request: NextRequest) {
     const bizConfig = business?.businessConfig as { projectFields?: ProjectFieldDefinition[] } | null;
     const projectFields = bizConfig?.projectFields ?? [];
     // 自動入力（型ごとの単価など）→ 数式 の順に解決する
+    // 代理店の基本の値（報酬の型など）は、空で送られてきたときに入れる
+    const partnerDefaults = await loadPartnerDefaults(prisma, projectFields, data.businessId, data.partnerId);
     const customDataForCreate = deriveCustomData(
       projectFields,
       (data.projectCustomData as Record<string, unknown>) ?? {},
+      { partnerDefaults },
     );
 
     // 収益確定のステータスで作るときは、必要な項目が空なら止める（0 円で確定させない）

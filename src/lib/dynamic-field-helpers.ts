@@ -72,6 +72,12 @@ export function buildFormFields(
           value: opt,
         }));
       }
+      if (field.type === 'select' && field.partnerDefault) {
+        base.partnerDefault = {
+          fieldKey: field.key,
+          overrideFlagFormKey: `${o.dataKey}.${field.partnerDefault.overrideFlagKey}`,
+        };
+      }
 
       return base;
     });
@@ -134,7 +140,8 @@ export function buildDynamicColumns(
       const col: ColumnDef = {
         key,
         label: field.label,
-        width: getDefaultWidth(field.type),
+        // 代理店の基本を持つ項目は「（代理店の基本どおり）」まで見える幅にする
+        width: field.partnerDefault ? 280 : getDefaultWidth(field.type),
         sortable: true,
         defaultVisible: false,
         group: o.columnGroup,
@@ -143,7 +150,7 @@ export function buildDynamicColumns(
           render: (_value: unknown, row: Record<string, unknown>) => {
             const customData = row[o.dataKey] as Record<string, unknown> | null;
             const val = customData?.[field.key];
-            return formatDynamicValue(val, field.type);
+            return formatDynamicValue(val, field.type) + partnerDefaultSuffix(field, customData, row);
           },
         }),
         // 自動入力（型ごとの単価など）はサーバーが決める値なので、一覧からも直せない
@@ -233,6 +240,31 @@ export function formatDynamicValue(
   }
 }
 
+/**
+ * 代理店ごとの基本を持つ項目（報酬の型など）で、値が「代理店の基本どおり」か
+ * 「この案件だけの設定」かを値の後ろに添える。対象でない項目・未入力は何も付けない。
+ *
+ * 代理店に基本が無いとき（未設定に戻した・代理店が付いていない）は、印に関係なく
+ * 「代理店の基本は未設定」と出す——基本が無いのに「基本どおり」と読めないように。
+ * 代理店の基本は、案件の応答にフラット展開されている代理店×事業リンクの値
+ * （partnerLink_<linkKey>）から読む。
+ */
+export function partnerDefaultSuffix(
+  field: EntityFieldDefinition,
+  customData: Record<string, unknown> | null | undefined,
+  row: Record<string, unknown> | null | undefined,
+): string {
+  if (!field.partnerDefault) return '';
+  const value = customData?.[field.key];
+  if (value == null || value === '') return '';
+  const base = row?.[`partnerLink_${field.partnerDefault.linkKey}`];
+  const hasBase = typeof base === 'string' && (field.options ?? []).includes(base);
+  if (!hasBase) return '（代理店の基本は未設定）';
+  return customData?.[field.partnerDefault.overrideFlagKey] === true
+    ? '（この案件だけの設定）'
+    : '（代理店の基本どおり）';
+}
+
 function buildDynamicCellEdit(
   field: EntityFieldDefinition
 ): CellEditConfig | undefined {
@@ -287,7 +319,7 @@ export function buildDynamicDisplayFields(
         }
         const customData = data[o.dataKey] as Record<string, unknown> | null;
         const val = customData?.[field.key];
-        return formatDynamicValue(val, field.type) as React.ReactNode;
+        return (formatDynamicValue(val, field.type) + partnerDefaultSuffix(field, customData, data)) as React.ReactNode;
       },
     }));
 }

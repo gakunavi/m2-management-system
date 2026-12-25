@@ -16,6 +16,7 @@ import {
   validateCompanyShareTier,
 } from '@/lib/reward-link-serializer';
 import { parseRewardSlots } from '@/lib/reward-slots';
+import { projectFieldsOf, serializePartnerProjectDefaults } from '@/lib/partner-project-defaults';
 import {
   mergeCompanyShare,
   parseCompanyShare,
@@ -99,6 +100,11 @@ export async function GET(
           companyShareGroupPartnerName: top?.partnerName ?? null,
           contactPerson: l.contactPerson,
           linkCustomData: l.linkCustomData,
+          /** 案件の基本の値（基本の報酬の型など）。対象の項目が無い事業では空 */
+          projectDefaultFields: serializePartnerProjectDefaults(
+            projectFieldsOf(l.business.businessConfig),
+            l.linkCustomData,
+          ),
           businessTier: l.businessTier,
           businessTierNumber: l.businessTierNumber,
           businessParentId: l.businessParentId,

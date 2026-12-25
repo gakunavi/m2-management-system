@@ -18,6 +18,12 @@ import {
   recalculateBusinessDescendantTierNumbers,
   clearBusinessHierarchyDescendants,
 } from '@/lib/business-partner-hierarchy';
+import {
+  mergePartnerProjectDefaults,
+  projectFieldsOf,
+  serializePartnerProjectDefaults,
+} from '@/lib/partner-project-defaults';
+import { reapplyPartnerDefaultsToProjects } from '@/lib/derived-fields';
 
 // ============================================
 // PATCH /api/v1/partners/:id/business-links/:linkId
@@ -28,6 +34,8 @@ const updateLinkSchema = z.object({
   ...rewardLinkInputSchema,
   contactPerson: z.string().max(100).nullable().optional(),
   linkCustomData: z.record(z.unknown()).optional(),
+  // 案件の基本の値（基本の報酬の型など）。キーは案件項目のキー、null は未設定
+  projectDefaults: z.record(z.string().max(200).nullable()).optional(),
   businessTier: z.string().max(50).nullable().optional(),
   businessParentId: z.number().int().positive().nullable().optional(),
 });
@@ -56,6 +64,27 @@ export async function PATCH(
 
     const body = await request.json();
     const data = updateLinkSchema.parse(body);
+
+    // 案件の基本の値は link_custom_data に入れる。同じ保存で linkCustomData も送られて
+    // きたときは、そちらを土台にして基本の値を重ねる
+    let linkCustomDataUpdate: Record<string, unknown> | undefined = data.linkCustomData;
+    let projectDefaultsChanged = false;
+    let projectFields: ReturnType<typeof projectFieldsOf> = [];
+    if (data.projectDefaults !== undefined) {
+      const business = await prisma.business.findUnique({
+        where: { id: existing.businessId },
+        select: { businessConfig: true },
+      });
+      projectFields = projectFieldsOf(business?.businessConfig);
+      const merged = mergePartnerProjectDefaults(
+        projectFields,
+        data.linkCustomData ?? existing.linkCustomData,
+        data.projectDefaults,
+      );
+      if (!merged.ok) throw ApiError.badRequest(merged.message);
+      linkCustomDataUpdate = merged.linkCustomData;
+      projectDefaultsChanged = merged.changed;
+    }
 
     // 階層変更の有無を判定
     const tierChanged = data.businessTier !== undefined;
@@ -142,7 +171,7 @@ export async function PATCH(
             ...(data.linkStatus !== undefined ? { linkStatus: data.linkStatus } : {}),
             ...rewardLinkUpdateData(data),
             ...(data.contactPerson !== undefined ? { contactPerson: data.contactPerson } : {}),
-            ...(data.linkCustomData !== undefined ? { linkCustomData: data.linkCustomData as Prisma.InputJsonValue } : {}),
+            ...(linkCustomDataUpdate !== undefined ? { linkCustomData: linkCustomDataUpdate as Prisma.InputJsonValue } : {}),
             // 1次代理店から降格したら受取率を消す。降格後は参照されない値なので、
             // 残すと「設定は見えているのに効いていない」状態が残り続ける
             ...(newParentId != null ? { companyShareSlots: Prisma.DbNull } : {}),
@@ -163,15 +192,27 @@ export async function PATCH(
           ...(data.linkStatus !== undefined ? { linkStatus: data.linkStatus } : {}),
           ...rewardLinkUpdateData(data),
           ...(data.contactPerson !== undefined ? { contactPerson: data.contactPerson } : {}),
-          ...(data.linkCustomData !== undefined ? { linkCustomData: data.linkCustomData as Prisma.InputJsonValue } : {}),
+          ...(linkCustomDataUpdate !== undefined ? { linkCustomData: linkCustomDataUpdate as Prisma.InputJsonValue } : {}),
         },
       });
     }
 
+    // 基本の値を変えたら、この代理店の未確定の案件を合わせ直す
+    // （「この案件だけの設定」の案件と確定済みの案件は動かさない）
+    const reappliedProjects = projectDefaultsChanged
+      ? await reapplyPartnerDefaultsToProjects(
+          prisma,
+          existing.businessId,
+          partnerId,
+          projectFields,
+          linkCustomDataUpdate ?? null,
+        )
+      : 0;
+
     const updated = await prisma.partnerBusinessLink.findUnique({
       where: { id: linkIdNum },
       include: {
-        business: { select: { businessName: true, businessCode: true } },
+        business: { select: { businessName: true, businessCode: true, businessConfig: true } },
         businessParent: { select: { id: true, partnerCode: true, partnerName: true } },
       },
     });
@@ -188,6 +229,11 @@ export async function PATCH(
         ...serializeRewardLinkFields(updated!),
         contactPerson: updated!.contactPerson,
         linkCustomData: updated!.linkCustomData,
+        projectDefaultFields: serializePartnerProjectDefaults(
+          projectFieldsOf(updated!.business.businessConfig),
+          updated!.linkCustomData,
+        ),
+        reappliedProjects,
         businessTier: updated!.businessTier,
         businessTierNumber: updated!.businessTierNumber,
         businessParentId: updated!.businessParentId,

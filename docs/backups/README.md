@@ -10,6 +10,7 @@
 | `light-project-fields-20261107-before.json` | ライト事業の案件カスタム項目定義 29件（「中企庁ステータス」への改名と工業会・中企庁の日付8件を足す前） | 2026-11-07 |
 | `light-project-fields-20261130-before.json` | ライト事業の案件カスタム項目定義 37件（「着金ステータス」を足す前。事業 version=98） | 2026-11-30 |
 | `loca-business-20261224-prod-apply.txt` | ロケ営業用の事業 LOCA（本番 id=7）を足したときの dump・dry・apply の出力。足す前後の LIGHT・RAKU の指紋（FP）と、入れた定義の全文。戻すときは `scripts/add-business-loca.js` の `MODE=rollback`（案件・顧客リンク・代理店リンクが1件でもあれば止まるので、そのときは事業を無効にして隠す） | 2026-12-24 |
+| `loca-operations-20261224-prod-apply.txt` | 本番 LOCA（id=7）の設定を運用できる形に直したときの前後（適用前の dump・apply の出力・適用後の dump）。前後の LIGHT・RAKU の指紋（FP）つき。戻すときは `scripts/loca-operations-config.js` の `MODE=rollback`（設定だけ戻す。案件は消さない）。ローカルの前後の画面は `images/loca-*.jpg` | 2026-12-24 |
 
 ## 戻し方
 
