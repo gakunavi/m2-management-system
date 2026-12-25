@@ -1,0 +1,54 @@
+# 本番 LOCA: 自社受取の設定と、アタック審査の選択肢「要相談」を入れたときの控え（2026-12-25）
+# scripts/loca-company-share.js を dump → dry → apply → dump の順に流した出力
+
+## dump
+MODE=dump CODE=LOCA id=7 v=3 APPLIED=no
+FP LIGHT id=5 v=101 d248878deb0839cb updatedAt=2026-12-25T06:16:21.326Z
+FP RAKU id=6 v=1 1d3f97d85ade3421 updatedAt=2026-03-06T14:14:21.178Z
+FP LOCA id=7 v=3 c733f5c93319f39a updatedAt=2026-12-25T06:04:50.091Z
+REWARD={"taxRate":10,"defaults":{"shot":{"direct":{"type":"rate","value":100}}},"closingDay":null,"companyShare":{},"paymentTiming":"same","shotBaseField":"reward_base_amount","noCompanyShare":true,"stockBaseField":null}
+FIELDS=1 facility_name text | 2 reward_type select | 3 attack_screening select | 4 screening_memo text | 5 research_doc_url url | 6 attractiveness select | 7 attractiveness_reason text | 8 progress text | 9 facility_type select | 10 prefecture text | 11 city text | 12 contact_department text | 13 ad_permission select | 14 desired_unit_count number | 15 unit_count number | 16 reward_unit_price number | 17 reward_base_amount formula = unit_count * reward_unit_price | 18 expected_unit_count formula = coalesce(unit_count, desired_unit_count) | 19 expected_reward_amount formula = expected_unit_count * reward_unit_price | 20 oogosho_meeting_date date | 21 contract_date date | 22 first_install_date date | 23 loca_folder_url url
+SCREENING=["0_照合待ち","1_調査中","2_OK","3_保留","9_NG（当会で対応中）","9_NG（設置対象外）"]
+PROJECTS=[{"id":223,"projectNo":"LOCA-0001","version":3,"partnerId":203,"projectSalesStatus":"appointment","projectExpectedCloseMonth":null,"revenueConfirmedAt":null,"attack_screening":"2_OK"}]
+LINKS=[{"id":68,"partnerId":203,"linkCustomData":{"default_reward_type":"クロージング型"},"companyShareSlots":null},{"id":69,"partnerId":149,"linkCustomData":{},"companyShareSlots":null}]
+
+## dry
+MODE=dry CODE=LOCA id=7 v=3 APPLIED=no
+FP LIGHT id=5 v=101 d248878deb0839cb updatedAt=2026-12-25T06:16:21.326Z
+FP RAKU id=6 v=1 1d3f97d85ade3421 updatedAt=2026-03-06T14:14:21.178Z
+FP LOCA id=7 v=3 c733f5c93319f39a updatedAt=2026-12-25T06:04:50.091Z
+REWARD_BEFORE={"taxRate":10,"defaults":{"shot":{"direct":{"type":"rate","value":100}}},"closingDay":null,"companyShare":{},"paymentTiming":"same","shotBaseField":"reward_base_amount","noCompanyShare":true,"stockBaseField":null}
+REWARD_AFTER={"taxRate":10,"defaults":{"shot":{"direct":{"type":"rate","value":100}}},"closingDay":null,"companyShare":{"shot":{"type":"rate","value":5},"shotBaseField":"handling_amount","statusFilter":["informal_approval","install_scheduling","installed"],"shareBaseIsGmv":true},"paymentTiming":"same","shotBaseField":"expected_reward_amount","stockBaseField":null}
+FIELDS_AFTER=1 facility_name text | 2 reward_type select | 3 attack_screening select | 4 screening_memo text | 5 research_doc_url url | 6 attractiveness select | 7 attractiveness_reason text | 8 progress text | 9 facility_type select | 10 prefecture text | 11 city text | 12 contact_department text | 13 ad_permission select | 14 desired_unit_count number | 15 unit_count number | 16 reward_unit_price number | 17 reward_base_amount formula = unit_count * reward_unit_price | 18 expected_unit_count formula = coalesce(unit_count, desired_unit_count) | 19 expected_reward_amount formula = expected_unit_count * reward_unit_price | 20 handling_amount formula = expected_unit_count * 2400000 | 21 oogosho_meeting_date date | 22 contract_date date | 23 first_install_date date | 24 loca_folder_url url
+OTHER_KEYS_SAME=yes
+SCREENING_BEFORE=["0_照合待ち","1_調査中","2_OK","3_保留","9_NG（当会で対応中）","9_NG（設置対象外）"]
+SCREENING_AFTER=["0_照合待ち","1_調査中","2_OK","要相談","3_保留","9_NG（当会で対応中）","9_NG（設置対象外）"]
+OTHER_FIELDS_SAME=yes
+
+## apply
+MODE=apply CODE=LOCA id=7 v=3 APPLIED=no
+FP LIGHT id=5 v=101 d248878deb0839cb updatedAt=2026-12-25T06:16:21.326Z
+FP RAKU id=6 v=1 1d3f97d85ade3421 updatedAt=2026-03-06T14:14:21.178Z
+FP LOCA id=7 v=3 c733f5c93319f39a updatedAt=2026-12-25T06:04:50.091Z
+REWARD_BEFORE={"taxRate":10,"defaults":{"shot":{"direct":{"type":"rate","value":100}}},"closingDay":null,"companyShare":{},"paymentTiming":"same","shotBaseField":"reward_base_amount","noCompanyShare":true,"stockBaseField":null}
+REWARD_AFTER={"taxRate":10,"defaults":{"shot":{"direct":{"type":"rate","value":100}}},"closingDay":null,"companyShare":{"shot":{"type":"rate","value":5},"shotBaseField":"handling_amount","statusFilter":["informal_approval","install_scheduling","installed"],"shareBaseIsGmv":true},"paymentTiming":"same","shotBaseField":"expected_reward_amount","stockBaseField":null}
+FIELDS_AFTER=1 facility_name text | 2 reward_type select | 3 attack_screening select | 4 screening_memo text | 5 research_doc_url url | 6 attractiveness select | 7 attractiveness_reason text | 8 progress text | 9 facility_type select | 10 prefecture text | 11 city text | 12 contact_department text | 13 ad_permission select | 14 desired_unit_count number | 15 unit_count number | 16 reward_unit_price number | 17 reward_base_amount formula = unit_count * reward_unit_price | 18 expected_unit_count formula = coalesce(unit_count, desired_unit_count) | 19 expected_reward_amount formula = expected_unit_count * reward_unit_price | 20 handling_amount formula = expected_unit_count * 2400000 | 21 oogosho_meeting_date date | 22 contract_date date | 23 first_install_date date | 24 loca_folder_url url
+OTHER_KEYS_SAME=yes
+SCREENING_BEFORE=["0_照合待ち","1_調査中","2_OK","3_保留","9_NG（当会で対応中）","9_NG（設置対象外）"]
+SCREENING_AFTER=["0_照合待ち","1_調査中","2_OK","要相談","3_保留","9_NG（当会で対応中）","9_NG（設置対象外）"]
+OTHER_FIELDS_SAME=yes
+DONE APPLY
+FP LIGHT id=5 v=101 d248878deb0839cb updatedAt=2026-12-25T06:16:21.326Z
+FP RAKU id=6 v=1 1d3f97d85ade3421 updatedAt=2026-03-06T14:14:21.178Z
+FP LOCA id=7 v=4 e81c6b2c3141a922 updatedAt=2026-12-25T06:44:44.614Z
+
+## after
+MODE=dump CODE=LOCA id=7 v=4 APPLIED=yes
+FP LIGHT id=5 v=101 d248878deb0839cb updatedAt=2026-12-25T06:16:21.326Z
+FP RAKU id=6 v=1 1d3f97d85ade3421 updatedAt=2026-03-06T14:14:21.178Z
+FP LOCA id=7 v=4 e81c6b2c3141a922 updatedAt=2026-12-25T06:44:44.614Z
+REWARD={"taxRate":10,"defaults":{"shot":{"direct":{"type":"rate","value":100}}},"closingDay":null,"companyShare":{"shot":{"type":"rate","value":5},"statusFilter":["informal_approval","install_scheduling","installed"],"shotBaseField":"handling_amount","shareBaseIsGmv":true},"paymentTiming":"same","shotBaseField":"expected_reward_amount","stockBaseField":null}
+FIELDS=1 facility_name text | 2 reward_type select | 3 attack_screening select | 4 screening_memo text | 5 research_doc_url url | 6 attractiveness select | 7 attractiveness_reason text | 8 progress text | 9 facility_type select | 10 prefecture text | 11 city text | 12 contact_department text | 13 ad_permission select | 14 desired_unit_count number | 15 unit_count number | 16 reward_unit_price number | 17 reward_base_amount formula = unit_count * reward_unit_price | 18 expected_unit_count formula = coalesce(unit_count, desired_unit_count) | 19 expected_reward_amount formula = expected_unit_count * reward_unit_price | 20 handling_amount formula = expected_unit_count * 2400000 | 21 oogosho_meeting_date date | 22 contract_date date | 23 first_install_date date | 24 loca_folder_url url
+SCREENING=["0_照合待ち","1_調査中","2_OK","要相談","3_保留","9_NG（当会で対応中）","9_NG（設置対象外）"]
+PROJECTS=[{"id":223,"projectNo":"LOCA-0001","version":3,"partnerId":203,"projectSalesStatus":"appointment","projectExpectedCloseMonth":null,"revenueConfirmedAt":null,"attack_screening":"2_OK"}]
+LINKS=[{"id":68,"partnerId":203,"linkCustomData":{"default_reward_type":"クロージング型"},"companyShareSlots":null},{"id":69,"partnerId":149,"linkCustomData":{},"companyShareSlots":null}]
