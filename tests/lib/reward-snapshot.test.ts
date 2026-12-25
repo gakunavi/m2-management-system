@@ -111,6 +111,7 @@ const basis: ProfitBasis = {
   dateField: 'projectExpectedCloseMonth',
   statusCodes: null,
   label: '受注見込み金額',
+  includeUndated: false,
 };
 
 // ============================================

@@ -6,6 +6,7 @@ import {
   getUnitsValue,
   injectFormulaValues,
   resolveUnitsField,
+  UNDATED_MONTH,
 } from '@/lib/revenue-helpers';
 import {
   applyRewardSetting,
@@ -73,6 +74,12 @@ export interface ProfitBasis {
   statusCodes: string[] | null;
   /** 表示用のKPIラベル */
   label: string;
+  /**
+   * 計上月が空の案件も計上対象にする（プライマリKPIの includeUndated）。
+   * 月が決まらないので推移グラフには載せず、いま見ている期間の合計にだけ足す。
+   * 印の無い事業では今までどおり、計上月が空の案件は計上しない。
+   */
+  includeUndated: boolean;
 }
 
 /**
@@ -108,6 +115,7 @@ export function resolveProfitBasis(businessConfig: unknown): ProfitBasis | null 
     dateField: kpi.dateField,
     statusCodes,
     label: kpi.label,
+    includeUndated: kpi.includeUndated === true,
   };
 }
 
@@ -310,8 +318,11 @@ export function computeProjectFinancials(
   const amountOf = (field: string | null) => (field ? getRevenueAmount(revenueSource, field) : 0);
 
   // 計上対象かつ計上月が決まる案件のみ金額を出す
+  // （計上月が空でも数える事業では、月が空でも金額を出す）
   const countable =
-    recognized && basis !== null && recognitionMonthOf(project, basis) !== null;
+    recognized &&
+    basis !== null &&
+    (basis.includeUndated || recognitionMonthOf(project, basis) !== null);
 
   // 取り分・報酬とも同じ「取扱高」に対して掛けるので、基準フィールドは共通にする。
   // 順序は 取り分の明示指定 → 報酬の基準 → KPIのsourceField。
@@ -554,6 +565,9 @@ interface MonthDelta {
 /**
  * 1案件ぶんの月別増分を返す（計上対象外なら空配列）。
  * 月次集計と案件別内訳の両方がこれを使うので、二重実装で数字がズレることがない。
+ *
+ * @param undatedMonth 計上月が空の案件を、この月に計上したものとして計算する。
+ *   渡さなければ今までどおり、計上月が空の案件は空配列。
  */
 function projectMonthDeltas(
   ctx: BusinessRewardContext,
@@ -561,11 +575,12 @@ function projectMonthDeltas(
   row: ConfirmedProjectRow,
   fromMonth: string,
   toMonth: string,
+  undatedMonth?: string,
 ): MonthDelta[] {
   if (!isRecognized(row, basis)) return [];
 
   const base = toProjectRewardInput(row);
-  const month = recognitionMonthOf(base, basis);
+  const month = recognitionMonthOf(base, basis) ?? undatedMonth ?? null;
   if (!month) return [];
 
   const project = withRecognitionMonth(base, month);
@@ -578,6 +593,13 @@ function projectMonthDeltas(
     projectCustomData: project.projectCustomData,
   };
   const amountOf = (field: string | null) => (field ? getRevenueAmount(revenueSource, field) : 0);
+
+  // 取扱高を取る項目。既定は手数料の基準金額。印（shareBaseIsGmv）のある事業だけ
+  // 取り分の基準金額から取る（手数料が取扱高と別の金額で決まる事業のため）
+  const gmvField = (kind: 'shot' | 'stock'): string | null =>
+    ctx.config.companyShare.shareBaseIsGmv
+      ? effectiveCompanyShareBaseField(ctx.config, project, kind)
+      : effectiveRewardBaseField(ctx.config, project, kind);
 
   const byMonth = new Map<string, MonthDelta>();
   const deltaFor = (m: string): MonthDelta => {
@@ -595,7 +617,7 @@ function projectMonthDeltas(
     // 取扱高は報酬の基準金額と同じフィールドから取る。KPIのsourceField を
     // 優先すると、プライマリKPIが数量（受注見込み数など）の事業で取扱高が
     // 台数になってしまい、報酬と桁が合わなくなる
-    d.gmv += amountOf(effectiveRewardBaseField(ctx.config, project, 'shot') ?? basis.sourceField);
+    d.gmv += amountOf(gmvField('shot') ?? basis.sourceField);
     if (share.shot) {
       d.companyRevenue += applyRewardSetting(
         share.shot,
@@ -608,7 +630,7 @@ function projectMonthDeltas(
   // 起点は withRecognitionMonth で計上月に差し替え済み
   const stockMonths = getStockActiveMonths(project, fromMonth, toMonth);
   if (stockMonths.length > 0) {
-    const stockGmv = amountOf(effectiveRewardBaseField(ctx.config, project, 'stock'));
+    const stockGmv = amountOf(gmvField('stock'));
     const stockRevenue = share.stock
       ? applyRewardSetting(
           share.stock,
@@ -676,33 +698,105 @@ export function computeProjectPLRows(
   for (const row of ctx.projects) {
     const deltas = projectMonthDeltas(ctx, basis, row, fromMonth, toMonth);
     if (deltas.length === 0) continue;
-
-    let gmv = 0;
-    let companyRevenue = 0;
-    let rewardTotal = 0;
-    for (const d of deltas) {
-      gmv += d.gmv;
-      companyRevenue += d.companyRevenue;
-      rewardTotal += d.rewardDirect + d.rewardIndirect;
-    }
-    const grossProfit = companyRevenue - rewardTotal;
-
-    rows.push({
-      projectId: row.id,
-      projectNo: row.projectNo,
-      customerName: row.customer?.customerName ?? null,
-      partnerName: row.partner?.partnerName ?? null,
-      units: getUnitsValue(row.projectCustomData, unitsField),
-      gmv,
-      companyRevenue,
-      rewardTotal,
-      grossProfit,
-      grossMargin: calcMarginPercent(grossProfit, companyRevenue),
-      grossMarginOnGmv: calcMarginPercent(grossProfit, gmv),
-    });
+    rows.push(projectPLRowOf(row, deltas, unitsField));
   }
 
   return rows.sort((a, b) => b.gmv - a.gmv);
+}
+
+/** 1案件ぶんの月別増分を、案件別内訳の1行にまとめる */
+function projectPLRowOf(
+  row: ConfirmedProjectRow,
+  deltas: MonthDelta[],
+  unitsField: ReturnType<typeof resolveUnitsField>,
+): ProjectPLRow {
+  let gmv = 0;
+  let companyRevenue = 0;
+  let rewardTotal = 0;
+  for (const d of deltas) {
+    gmv += d.gmv;
+    companyRevenue += d.companyRevenue;
+    rewardTotal += d.rewardDirect + d.rewardIndirect;
+  }
+  const grossProfit = companyRevenue - rewardTotal;
+
+  return {
+    projectId: row.id,
+    projectNo: row.projectNo,
+    customerName: row.customer?.customerName ?? null,
+    partnerName: row.partner?.partnerName ?? null,
+    units: getUnitsValue(row.projectCustomData, unitsField),
+    gmv,
+    companyRevenue,
+    rewardTotal,
+    grossProfit,
+    grossMargin: calcMarginPercent(grossProfit, companyRevenue),
+    grossMarginOnGmv: calcMarginPercent(grossProfit, gmv),
+  };
+}
+
+// ============================================
+// 計上月が空の案件（includeUndated の事業だけ）
+// ============================================
+
+/** 計上月が空の案件ぶんの収益。month は UNDATED_MONTH（推移グラフには載せない） */
+export interface UndatedPL {
+  totals: MonthlyPL;
+  projects: ProjectPLRow[];
+}
+
+/**
+ * 計上月が空の案件だけを集計する（純粋関数）。
+ *
+ * KPI カードは includeUndated の事業で計上月が空の案件も「いま見ている期間」に数える。
+ * 収益の区画も同じ母集団にするため、その案件を asOfMonth に計上したものとして
+ * 1ヶ月ぶんだけ計算する。印の無い事業では null（今までどおり計上しない）。
+ */
+export function computeUndatedPL(
+  ctx: BusinessRewardContext,
+  basis: ProfitBasis | null,
+  asOfMonth: string,
+): UndatedPL | null {
+  if (!basis || !basis.includeUndated) return null;
+
+  const unitsField = resolveUnitsField(ctx.businessConfig);
+  const totals = emptyBucket(UNDATED_MONTH);
+  const projects: ProjectPLRow[] = [];
+
+  for (const row of ctx.projects) {
+    if (recognitionMonthOf(toProjectRewardInput(row), basis) !== null) continue;
+    const deltas = projectMonthDeltas(ctx, basis, row, asOfMonth, asOfMonth, asOfMonth).filter(
+      (d) => d.month === asOfMonth,
+    );
+    if (deltas.length === 0) continue;
+    for (const d of deltas) {
+      totals.gmv += d.gmv;
+      totals.companyRevenue += d.companyRevenue;
+      totals.rewardDirect += d.rewardDirect;
+      totals.rewardIndirect += d.rewardIndirect;
+    }
+    totals.projectCount += 1;
+    projects.push(projectPLRowOf(row, deltas, unitsField));
+  }
+
+  totals.rewardTotal = totals.rewardDirect + totals.rewardIndirect;
+  totals.grossProfit = totals.companyRevenue - totals.rewardTotal;
+  totals.grossMargin = calcMarginPercent(totals.grossProfit, totals.companyRevenue);
+  totals.grossMarginOnGmv = calcMarginPercent(totals.grossProfit, totals.gmv);
+  return { totals, projects: projects.sort((a, b) => b.gmv - a.gmv) };
+}
+
+/** 計上月が空の案件ぶんを DB から計算する。対象でない事業は null */
+export async function calculateBusinessUndatedPL(
+  prisma: PrismaClient,
+  businessId: number,
+  asOfMonth: string,
+): Promise<UndatedPL | null> {
+  const ctx = await loadBusinessRewardContext(prisma, businessId, { includeUnconfirmed: true });
+  if (!ctx) return null;
+  if (!isCompanyShareUsedInBusiness(ctx)) return null;
+  const basis = prepareContext(ctx);
+  return computeUndatedPL(ctx, basis, asOfMonth);
 }
 
 /** 事業の案件別内訳を DB から計算する。自社取り分が未設定の事業は null を返す */

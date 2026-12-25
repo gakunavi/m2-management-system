@@ -40,6 +40,16 @@ export interface CompanyShareConfig extends CompanyShare {
    * 「収益だけ軸をずらす」ための上書きとしてここに置く。
    */
   statusFilter?: string[] | null;
+  /**
+   * 取扱高を「取り分の基準金額フィールド」から取る印。
+   *
+   * 既定では取扱高は手数料の基準金額と同じ項目から取る（取り分も手数料も同じ取扱高に
+   * 掛ける事業が前提のため）。手数料が「台数 × 型ごとの単価」のように取扱高と別の
+   * 金額で決まる事業（ロケ営業 LOCA）では、そのままだと取扱高の欄に手数料の額が出る。
+   * この印がある事業だけ、取扱高を取り分の基準（例: 台数 × 1台あたりの取扱高）から取る。
+   * 印の編集画面は無い（設定スクリプトで付ける）。
+   */
+  shareBaseIsGmv?: boolean;
 }
 
 // --- Zod スキーマ（API 入力検証・JSON パース用）---
@@ -53,6 +63,7 @@ export const companyShareConfigSchema = companyShareSchema.extend({
   shotBaseField: z.string().nullable().optional(),
   stockBaseField: z.string().nullable().optional(),
   statusFilter: z.array(z.string()).nullable().optional(),
+  shareBaseIsGmv: z.boolean().optional(),
 });
 
 /**
