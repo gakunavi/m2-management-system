@@ -17,6 +17,8 @@ import {
 import {
   calculateBusinessMonthlyPL,
   calculateBusinessProjectPL,
+  calculateBusinessUndatedPL,
+  resolveProfitBasis,
   sumMonthlyPL,
   type MonthlyPL,
 } from '@/lib/profit-helpers';
@@ -144,6 +146,12 @@ export async function GET(request: NextRequest) {
         months: await calculateBusinessMonthlyPL(prisma, biz.id, loadFrom, loadTo),
         // 案件別内訳は表示期間ぶんだけでよい（前月・年度に広げる必要は無い）
         projects: await calculateBusinessProjectPL(prisma, biz.id, from, to),
+        // 計上月が空の案件も数える事業（プライマリKPIの includeUndated）だけ、その案件ぶんを足す。
+        // KPIカードと同じく「いま見ている期間」に数え、推移グラフには載せない。
+        // 印の無い事業では読み出しもしない
+        undated: resolveProfitBasis(biz.businessConfig)?.includeUndated
+          ? await calculateBusinessUndatedPL(prisma, biz.id, to)
+          : null,
       })),
     );
 
@@ -177,6 +185,7 @@ export async function GET(request: NextRequest) {
     const periodMerged = new Map<string, MonthlyPL>();
     for (const r of configured) {
       mergeMonths(periodMerged, (r.months as MonthlyPL[]).filter(inPeriod));
+      if (r.undated) mergeMonths(periodMerged, [r.undated.totals]);
     }
 
     // グラフ用: 年度の12ヶ月。実績が無い月も0で埋めて必ず12本並べる
@@ -213,13 +222,15 @@ export async function GET(request: NextRequest) {
           prevMerged,
           (r.months as MonthlyPL[]).filter((m) => m.month === period.previousMonth),
         );
+        // 計上月が空の案件は前月にも同じだけ足す（KPIカードと同じ。前月比に影響させない）
+        if (r.undated) mergeMonths(prevMerged, [r.undated.totals]);
       }
       previous = toTotals(Array.from(prevMerged.values()));
     }
 
     // 案件別内訳（金額の大きい順。事業をまたぐ場合も合算して並べる）
     const projectRows: ProfitProjectRow[] = configured
-      .flatMap((r) => r.projects ?? [])
+      .flatMap((r) => [...(r.projects ?? []), ...(r.undated?.projects ?? [])])
       .sort((a, b) => b.gmv - a.gmv)
       .slice(0, PROJECT_ROW_LIMIT);
 
@@ -229,7 +240,10 @@ export async function GET(request: NextRequest) {
       businessBreakdown = configured.map((r) => ({
         businessId: r.biz.id,
         businessName: r.biz.businessName,
-        ...toTotals((r.months as MonthlyPL[]).filter(inPeriod)),
+        ...toTotals([
+          ...(r.months as MonthlyPL[]).filter(inPeriod),
+          ...(r.undated ? [r.undated.totals] : []),
+        ]),
       }));
     }
 

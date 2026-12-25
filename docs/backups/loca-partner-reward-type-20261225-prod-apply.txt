@@ -1,0 +1,40 @@
+# 本番 LOCA: 報酬の型に partnerDefault の印を足したときの控え（2026-12-25）
+# scripts/loca-partner-reward-type.js を dump → dry → apply → dump の順に流した出力
+
+## dump
+MODE=dump CODE=LOCA id=7 v=2 APPLIED=no
+FP LIGHT id=5 v=100 a27446e1ff58cceb
+FP RAKU id=6 v=1 1d3f97d85ade3421
+FP LOCA id=7 v=2 654875e599b74a86
+FIELD={"key":"reward_type","type":"select","label":"報酬の型","options":["クロージング型","トスアップ型"],"required":false,"sortOrder":2,"visibleToPartner":true,"requiredOnRevenueConfirm":true}
+PROJECTS=[{"id":223,"projectNo":"LOCA-0001","version":2,"partnerId":203,"revenueConfirmedAt":null,"projectCustomData":{"city":"川崎市","progress":"【自治体】アタック中。12/21にアポ","prefecture":"神奈川県","facility_name":"川崎市","facility_type":"役所","attractiveness":"2_A","screening_memo":"等々力陸上競技場は2027年10月〜2030年3月に休止のご予定と発表されています。設置場所は市役所や駅前を中心にご相談いただけますと幸いです。","attack_screening":"2_OK","reward_unit_price":null,"reward_base_amount":null,"expected_unit_count":null,"attractiveness_reason":"官民連携の総合窓口がある政令市。フロンターレと防災で組んでいる","expected_reward_amount":null}}]
+LINKS=[{"id":67,"partnerId":205,"linkCustomData":{}},{"id":68,"partnerId":203,"linkCustomData":{}},{"id":69,"partnerId":149,"linkCustomData":{}}]
+
+## dry
+MODE=dry CODE=LOCA id=7 v=2 APPLIED=no
+FP LIGHT id=5 v=100 a27446e1ff58cceb
+FP RAKU id=6 v=1 1d3f97d85ade3421
+FP LOCA id=7 v=2 654875e599b74a86
+FIELD={"key":"reward_type","type":"select","label":"報酬の型","options":["クロージング型","トスアップ型"],"required":false,"sortOrder":2,"visibleToPartner":true,"requiredOnRevenueConfirm":true,"partnerDefault":{"linkKey":"default_reward_type","overrideFlagKey":"reward_type_is_override"}}
+PROJECTS total=1 mark=0
+
+## apply
+MODE=apply CODE=LOCA id=7 v=2 APPLIED=no
+FP LIGHT id=5 v=100 a27446e1ff58cceb
+FP RAKU id=6 v=1 1d3f97d85ade3421
+FP LOCA id=7 v=2 654875e599b74a86
+FIELD={"key":"reward_type","type":"select","label":"報酬の型","options":["クロージング型","トスアップ型"],"required":false,"sortOrder":2,"visibleToPartner":true,"requiredOnRevenueConfirm":true,"partnerDefault":{"linkKey":"default_reward_type","overrideFlagKey":"reward_type_is_override"}}
+PROJECTS total=1 mark=0
+DONE MARKED=0
+FP LIGHT id=5 v=100 a27446e1ff58cceb
+FP RAKU id=6 v=1 1d3f97d85ade3421
+FP LOCA id=7 v=3 c733f5c93319f39a
+
+## after
+MODE=dump CODE=LOCA id=7 v=3 APPLIED=yes
+FP LIGHT id=5 v=100 a27446e1ff58cceb
+FP RAKU id=6 v=1 1d3f97d85ade3421
+FP LOCA id=7 v=3 c733f5c93319f39a
+FIELD={"key":"reward_type","type":"select","label":"報酬の型","options":["クロージング型","トスアップ型"],"required":false,"sortOrder":2,"partnerDefault":{"linkKey":"default_reward_type","overrideFlagKey":"reward_type_is_override"},"visibleToPartner":true,"requiredOnRevenueConfirm":true}
+PROJECTS=[{"id":223,"projectNo":"LOCA-0001","version":2,"partnerId":203,"revenueConfirmedAt":null,"projectCustomData":{"city":"川崎市","progress":"【自治体】アタック中。12/21にアポ","prefecture":"神奈川県","facility_name":"川崎市","facility_type":"役所","attractiveness":"2_A","screening_memo":"等々力陸上競技場は2027年10月〜2030年3月に休止のご予定と発表されています。設置場所は市役所や駅前を中心にご相談いただけますと幸いです。","attack_screening":"2_OK","reward_unit_price":null,"reward_base_amount":null,"expected_unit_count":null,"attractiveness_reason":"官民連携の総合窓口がある政令市。フロンターレと防災で組んでいる","expected_reward_amount":null}}]
+LINKS=[{"id":68,"partnerId":203,"linkCustomData":{}},{"id":69,"partnerId":149,"linkCustomData":{}}]

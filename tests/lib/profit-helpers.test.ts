@@ -119,6 +119,7 @@ describe('resolveProfitBasis', () => {
       dateField: 'projectExpectedCloseMonth',
       statusCodes: ['受注', '納品済'],
       label: '【合計】受注見込み金額',
+      includeUndated: false,
     });
   });
 
@@ -174,6 +175,7 @@ const basis: ProfitBasis = {
   dateField: 'projectExpectedCloseMonth',
   statusCodes: ['受注', '納品済'],
   label: '【合計】受注見込み金額',
+  includeUndated: false,
 };
 
 // ============================================
