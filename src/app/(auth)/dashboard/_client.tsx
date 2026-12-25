@@ -7,6 +7,7 @@ import { apiClient } from '@/lib/api-client';
 import { useAuth } from '@/hooks/use-auth';
 import { useBusiness } from '@/hooks/use-business';
 import { getCurrentFiscalYear, getFiscalYearFromMonth } from '@/lib/revenue-helpers';
+import { resolveSelectedKpiKey, type KpiSelection } from '@/lib/dashboard-kpi-selection';
 import { PageHeader } from '@/components/layout/page-header';
 import { KpiSummaryCards } from '@/components/features/dashboard/kpi-summary-cards';
 import {
@@ -140,7 +141,8 @@ function CompanyDashboard() {
 
 function BusinessDashboard({ businessId }: { businessId: number }) {
   const [trendYear, setTrendYear] = useState(getCurrentFiscalYear);
-  const [selectedKpiKey, setSelectedKpiKey] = useState('');
+  // 人がタブで選んだ KPI（どの事業で選んだかも持つ）。事業を切り替えたら効かなくなる
+  const [kpiSelection, setKpiSelection] = useState<KpiSelection | null>(null);
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>(getDefaultPeriodFilter);
 
   // 単月モード時はグラフの年度を指定月の年度に自動連動
@@ -159,13 +161,13 @@ function BusinessDashboard({ businessId }: { businessId: number }) {
     [businessData],
   );
 
-  // KPI定義が変わったらデフォルト選択
+  // いま表示する KPI。選んでいなければ（事業を切り替えた直後も）その事業の主 KPI
+  const selectedKpiKey = resolveSelectedKpiKey(kpiDefinitions, kpiSelection, businessId);
+  const setSelectedKpiKey = (key: string) => setKpiSelection({ businessId, key });
+  // 事業を切り替えたら選択を消す。行って戻ったときも、前に選んだタブではなく主 KPI から始める
   useEffect(() => {
-    if (kpiDefinitions.length > 0 && !selectedKpiKey) {
-      const primary = kpiDefinitions.find((k) => k.isPrimary);
-      setSelectedKpiKey(primary?.key ?? kpiDefinitions[0].key);
-    }
-  }, [kpiDefinitions, selectedKpiKey]);
+    setKpiSelection(null);
+  }, [businessId]);
 
   // KPIパラメータ付きでAPIを呼ぶ
   const kpiParam = selectedKpiKey ? `&kpiKey=${selectedKpiKey}` : '';
