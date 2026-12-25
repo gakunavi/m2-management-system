@@ -55,6 +55,8 @@ interface PartnerBusinessLink {
   closingDay: number | null;
   contactPerson: string | null;
   linkCustomData: Record<string, unknown>;
+  /** 案件の基本の値（基本の報酬の型など）。対象の項目がある事業のリンクだけ中身が入る */
+  projectDefaultFields: { key: string; label: string; options: string[]; value: string | null }[];
   businessTier: string | null;
   businessTierNumber: string | null;
   businessParentId: number | null;
@@ -75,6 +77,9 @@ interface Props {
 // ============================================
 // ヘルパー
 // ============================================
+
+/** 「未設定」の選択肢の値（Radix の SelectItem は空文字を値にできない） */
+const UNSET_DEFAULT = '__unset__';
 
 const REWARD_SLOT_LABELS: Record<'shot' | 'stock', Record<'direct' | 'indirect', string>> = {
   shot: { direct: 'ショット直', indirect: 'ショット上位代理店' },
@@ -183,9 +188,18 @@ export function PartnerBusinessLinksTab({ entityId }: Props) {
       }
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (json: { data?: { reappliedProjects?: number } }) => {
       queryClient.invalidateQueries({ queryKey: ['partner-business-links', entityId] });
       setEditingField(null);
+      // 基本の値を変えると未確定の案件が合わせ直され、一覧・詳細の
+      // 「代理店の基本どおり／未設定」の表示も変わる。案件側のキャッシュも捨てる
+      queryClient.invalidateQueries({
+        predicate: (q) => q.queryKey[0] === 'project' || q.queryKey[0] === 'projects',
+      });
+      const reapplied = json.data?.reappliedProjects ?? 0;
+      if (reapplied > 0) {
+        toast({ message: `未確定の案件 ${reapplied} 件を新しい基本に合わせました`, type: 'success' });
+      }
     },
     onError: (err: Error) => {
       toast({ message: err.message, type: 'error' });
@@ -271,6 +285,11 @@ export function PartnerBusinessLinksTab({ entityId }: Props) {
     });
   };
 
+  // 「基本の報酬の型」の列は、対象の項目を持つ事業が紐付いているときだけ出す
+  const defaultFieldLabels = Array.from(
+    new Set(links.flatMap((l) => l.projectDefaultFields ?? []).map((f) => f.label)),
+  );
+
   if (isLoading) return <LoadingSpinner />;
 
   return (
@@ -315,6 +334,9 @@ export function PartnerBusinessLinksTab({ entityId }: Props) {
                 <TableHead>事業名</TableHead>
                 <TableHead>事業コード</TableHead>
                 <TableHead>ステータス</TableHead>
+                {defaultFieldLabels.length > 0 && (
+                  <TableHead>{defaultFieldLabels.map((l) => `基本の${l}`).join('・')}</TableHead>
+                )}
                 <TableHead>手数料設定</TableHead>
                 <TableHead>担当者/窓口</TableHead>
                 <TableHead>事業別親代理店</TableHead>
@@ -351,6 +373,40 @@ export function PartnerBusinessLinksTab({ entityId }: Props) {
                       </SelectContent>
                     </Select>
                   </TableCell>
+
+                  {/* 案件の基本の値（基本の報酬の型など）。案件を作るときの初期値になる */}
+                  {defaultFieldLabels.length > 0 && (
+                    <TableCell>
+                      {(link.projectDefaultFields ?? []).length === 0 ? (
+                        <span className="text-sm text-muted-foreground">-</span>
+                      ) : (
+                        <div className="space-y-1">
+                          {link.projectDefaultFields.map((f) => (
+                            <Select
+                              key={f.key}
+                              value={f.value ?? UNSET_DEFAULT}
+                              onValueChange={(val) =>
+                                updateMutation.mutate({
+                                  linkId: link.id,
+                                  data: { projectDefaults: { [f.key]: val === UNSET_DEFAULT ? null : val } },
+                                })
+                              }
+                            >
+                              <SelectTrigger className="w-[150px] h-7 text-xs" aria-label={`基本の${f.label}`}>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value={UNSET_DEFAULT}>未設定</SelectItem>
+                                {f.options.map((opt) => (
+                                  <SelectItem key={opt} value={opt}>{opt}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          ))}
+                        </div>
+                      )}
+                    </TableCell>
+                  )}
 
                   {/* 手数料設定（ショット/ストック×直/上位代理店 の4スロット + 支払いタイミング特例） */}
                   <TableCell>

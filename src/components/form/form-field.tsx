@@ -20,6 +20,7 @@ import { MasterSelectField } from './master-select-field';
 import { ParentPartnerSelectField } from './parent-partner-select-field';
 import { FileUploadField } from './file-upload-field';
 import { EntitySelectField } from './entity-select-field';
+import { PartnerDefaultSelectField } from './partner-default-select-field';
 import type { FormFieldDef } from '@/types/config';
 import type { DuplicateCheckResult } from '@/hooks/use-duplicate-check';
 
@@ -139,6 +140,17 @@ function renderInput(
             labelField={field.optionsLabelField ?? 'name'}
             placeholder={field.placeholder}
             disabled={field.disabled === true}
+          />
+        );
+      }
+      if (field.partnerDefault) {
+        return (
+          <PartnerDefaultSelectField
+            id={id}
+            field={field}
+            value={strValue}
+            onChange={onChange}
+            formData={formData ?? {}}
           />
         );
       }

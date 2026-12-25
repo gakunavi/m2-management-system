@@ -16,6 +16,7 @@ import { computeAllFormulas } from '@/lib/formula-evaluator';
 import { applyProjectListFilters, matchesCustomFieldFilters } from '@/lib/project-filters';
 import {
   deriveCustomData,
+  loadPartnerDefaults,
   isServerDerivedField,
   missingForRevenueConfirm,
   revenueConfirmBlockedMessage,
@@ -521,7 +522,9 @@ export async function POST(request: NextRequest) {
           }
 
           // 自動入力（型ごとの単価など）→ 数式 の順に解決（新規作成で使う。更新はマージ後にやり直す）
-          customData = deriveCustomData(projectFields, customData);
+          // 代理店の基本の値（報酬の型など）: 型が空の行にはその代理店の基本を入れる
+          const partnerDefaults = await loadPartnerDefaults(tx, projectFields, businessId, partnerId);
+          customData = deriveCustomData(projectFields, customData, { partnerDefaults });
 
           // 収益確定のステータスで取り込む行は、必要な項目が空なら止める（0 円で確定させない）
           const rowStatusDef = statusDefByCode.get(salesStatus);
@@ -607,7 +610,7 @@ export async function POST(request: NextRequest) {
               const mergedCustomData = deriveCustomData(
                 projectFields,
                 { ...existingCustomData, ...customData },
-                { existing: existingCustomData, frozen: existingProject.revenueConfirmedAt != null },
+                { existing: existingCustomData, frozen: existingProject.revenueConfirmedAt != null, partnerDefaults },
               );
               if (blockIfIncomplete(mergedCustomData)) continue;
 

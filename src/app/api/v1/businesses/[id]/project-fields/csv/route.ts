@@ -218,6 +218,7 @@ export async function POST(
         ...(entry as unknown as Record<string, unknown>),
         ...(prev?.autoFill && entry.type === 'number' ? { autoFill: prev.autoFill } : {}),
         ...(prev?.requiredOnRevenueConfirm ? { requiredOnRevenueConfirm: prev.requiredOnRevenueConfirm } : {}),
+        ...(prev?.partnerDefault && entry.type === 'select' ? { partnerDefault: prev.partnerDefault } : {}),
       });
       if (isUpdate) {
         results.updated++;

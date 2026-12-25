@@ -133,6 +133,12 @@ grep -r "customerDetailConfig" src/app/ src/components/
 - **KPI の `includeUndated`**: 計上月が空の案件も「いま見ている期間」に数える（カード・パイプライン・代理店別ランキング。推移グラフには載らない）。**印の無い事業では今までどおり月が空の案件は数えない**。`cardLabel` はカードの見出し——無い事業は今までどおり「最初の KPI の名前＋実績」
 - **`rewardConfig.noCompanyShare`**: 自社取り分が無い事業の印。ダッシュボードの収益区画を案内文ごと出さない
 - LOCA の設定を移したスクリプトは `scripts/loca-operations-config.js`（dump / dry / apply / rollback）
+- **報酬の型は「代理店ごとの基本」＋「案件ごとの設定」の2段**（2026-12-24 石井さん）。案件項目の印 `partnerDefault = { linkKey, overrideFlagKey }` が付いた選択項目が対象。代理店の基本は代理店×事業リンクの `link_custom_data[linkKey]`（代理店詳細→関連事業の行で選ぶ。口は `PATCH /partners/:id/business-links/:linkId` の `projectDefaults`）、案件には**実際に効いている型をそのまま**持ち（自動入力・必須・集計は今までどおりその値を読む）、別に「この案件だけの設定」の印 `project_custom_data[overrideFlagKey]` を持つ——既存の「案件別の報酬上書き」と同じ考え方
+  - 印はサーバーが決める（送られてきた値は使わない）。型が空→代理店の基本を入れる／人が基本と違う型にした→印を付ける／基本と同じ型に戻した→印を外す／型を変えずに保存→印が無ければ基本に合わせ直す
+  - 代理店の基本を変えると、その代理店の**未確定かつ印の無い案件だけ**合わせ直す（`reapplyPartnerDefaultsToProjects`）。確定済み・印のある案件は動かさない
+  - 解決は `deriveCustomData` の中（**代理店の基本 → 自動入力 → 数式** の順）。呼び出し側は `loadPartnerDefaults` で引いた値を `partnerDefaults` に渡す。**渡さない呼び出し（単価改定の入れ直し・コピー）は型も印も動かさない**。案件のカスタム項目を保存する新しい経路を作るときは必ず渡すこと
+  - 一覧・詳細の表示（`partnerDefaultSuffix`）は、代理店の基本を案件の応答のフラット展開 `partnerLink_<linkKey>` から読む。**基本が未設定のときは印に関係なく「（代理店の基本は未設定）」**——基本が無いのに「基本どおり」と読めないように。型の値は消さない
+  - 本番の設定を移すスクリプトは `scripts/loca-partner-reward-type.js`（dump / dry / apply / rollback）。適用時点で型が入っていた案件には印を付ける（基本が無いうちに人が選んだ型なので）
 
 ### 一覧の状態管理（EntityListTemplate）
 
