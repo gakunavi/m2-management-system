@@ -6,6 +6,7 @@ import { apiClient } from '@/lib/api-client';
 import { useAuth } from '@/hooks/use-auth';
 import { useBusiness } from '@/hooks/use-business';
 import { getCurrentFiscalYear, getFiscalYearFromMonth } from '@/lib/revenue-helpers';
+import { resolveSelectedKpiKey, type KpiSelection } from '@/lib/dashboard-kpi-selection';
 import { PageHeader } from '@/components/layout/page-header';
 import { KpiSummaryCards } from '@/components/features/dashboard/kpi-summary-cards';
 import { KpiTabSelector } from '@/components/features/dashboard/kpi-tab-selector';
@@ -139,7 +140,10 @@ function PortalBusinessDashboard({ businessId }: { businessId: number }) {
   const isPartnerAdmin = user?.role === 'partner_admin';
 
   const [trendYear, setTrendYear] = useState(getCurrentFiscalYear);
-  const [selectedKpiKey, setSelectedKpiKey] = useState('');
+  // 選んでいる KPI（どの事業のものかも持つ）。別の事業のものは効かない
+  const [kpiSelection, setKpiSelection] = useState<KpiSelection | null>(null);
+  const selectedKpiKey = kpiSelection?.businessId === businessId ? kpiSelection.key : '';
+  const setSelectedKpiKey = (key: string) => setKpiSelection({ businessId, key });
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>(getDefaultPeriodFilter);
   const [rankingMode, setRankingMode] = useState<'staff' | 'subordinate'>('subordinate');
 
@@ -166,13 +170,18 @@ function PortalBusinessDashboard({ businessId }: { businessId: number }) {
     [summary],
   );
 
-  // KPI定義が変わったらデフォルト選択
+  // その事業で選んだ KPI が無ければ（事業を切り替えた直後も）、その事業の主 KPI を選ぶ。
+  // KPI 定義はサマリーの応答で届くので、管理画面と違って届いてから選ぶ
   useEffect(() => {
-    if (kpiDefinitions.length > 0 && !selectedKpiKey) {
-      const primary = kpiDefinitions.find((k) => k.isPrimary);
-      setSelectedKpiKey(primary?.key ?? kpiDefinitions[0].key);
-    }
-  }, [kpiDefinitions, selectedKpiKey]);
+    const next = resolveSelectedKpiKey(kpiDefinitions, kpiSelection, businessId);
+    if (next && next !== selectedKpiKey) setKpiSelection({ businessId, key: next });
+  }, [kpiDefinitions, kpiSelection, businessId, selectedKpiKey]);
+
+  // 事業を切り替えたら、前の事業の選択を消す。行って戻ったときも、前に選んだタブではなく
+  // 主 KPI から始める。いまの事業の選択は消さない（上で入れたばかりの主 KPI を消さないため）
+  useEffect(() => {
+    setKpiSelection((prev) => (prev && prev.businessId !== businessId ? null : prev));
+  }, [businessId]);
 
   // 売上推移
   const { data: trend, isLoading: trendLoading } = useQuery({
@@ -227,6 +236,7 @@ function PortalBusinessDashboard({ businessId }: { businessId: number }) {
         data={summary}
         isLoading={summaryLoading}
         kpiUnit={currentKpi?.unit}
+        kpiCardLabel={currentKpi?.cardLabel}
         hideAchievementRate
       />
 
