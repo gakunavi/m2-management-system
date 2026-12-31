@@ -137,6 +137,7 @@ grep -r "customerDetailConfig" src/app/ src/components/
   - **収益の区画も、計上月が空の案件を数える**（プライマリ KPI が `includeUndated` の事業だけ。`computeUndatedPL`）。KPI カードと同じく「いま見ている期間」の合計と案件別の内訳に足し、前月にも同じだけ足す。推移グラフには載らない。案件一覧の収益列も同じ。印の無い事業では読み出しもしない
   - **取扱高そのものは凍結されない**（凍結するのは率と基準項目の名前）。「取扱高」の数式の単価を変えると、確定済みの案件の自社受取も動く
 - LOCA の設定を移したスクリプトは `scripts/loca-operations-config.js`（dump / dry / apply / rollback）
+- **LOCA の案件は「顧客＝運営元（将来の LO）、案件＝施設（1施設1案件）」で入れる**（2026-12-31 石井さん）。ML管理システムが契約時に付ける LO番号（LO-008）は顧客項目 `lo_no`、施設番号（LO-008-001）は案件項目 `facility_no`（text・必須でない・代理店に出さない・ムーブメントに出さない）に持つ。**形の検査は入れない**（ML 側で番号を直すことがあるため）。項目を足したスクリプトは `scripts/loca-facility-no-field.js`
 - **報酬の型は「代理店ごとの基本」＋「案件ごとの設定」の2段**（2026-12-24 石井さん）。案件項目の印 `partnerDefault = { linkKey, overrideFlagKey }` が付いた選択項目が対象。代理店の基本は代理店×事業リンクの `link_custom_data[linkKey]`（代理店詳細→関連事業の行で選ぶ。口は `PATCH /partners/:id/business-links/:linkId` の `projectDefaults`）、案件には**実際に効いている型をそのまま**持ち（自動入力・必須・集計は今までどおりその値を読む）、別に「この案件だけの設定」の印 `project_custom_data[overrideFlagKey]` を持つ——既存の「案件別の報酬上書き」と同じ考え方
   - 印はサーバーが決める（送られてきた値は使わない）。型が空→代理店の基本を入れる／人が基本と違う型にした→印を付ける／基本と同じ型に戻した→印を外す／型を変えずに保存→印が無ければ基本に合わせ直す
   - 代理店の基本を変えると、その代理店の**未確定かつ印の無い案件だけ**合わせ直す（`reapplyPartnerDefaultsToProjects`）。確定済み・印のある案件は動かさない
