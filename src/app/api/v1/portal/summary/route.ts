@@ -11,13 +11,15 @@ import {
   getBusinessPartnerScope,
   getRevenueAmount,
   getRevenueMonth,
-  getKpiDefinitions,
-  getPrimaryKpiDefinition,
-  getKpiDefinition,
   getActiveFieldKeys,
   injectFormulaValues,
 } from '@/lib/revenue-helpers';
-import type { DashboardSummary, KpiSummaryItem, KpiDefinition, PortalBusinessSummary } from '@/types/dashboard';
+import {
+  getPartnerKpiDefinitions,
+  resolvePartnerKpiDefinition,
+  toPartnerKpiDefinition,
+} from '@/lib/partner-view';
+import type { DashboardSummary, KpiSummaryItem, KpiDefinition, PartnerKpiDefinition, PortalBusinessSummary } from '@/types/dashboard';
 import type { ProjectFieldDefinition } from '@/types/dynamic-fields';
 
 // ============================================
@@ -199,9 +201,7 @@ export async function GET(request: NextRequest) {
     const businessKpiMap = new Map<number, { kpi: KpiDefinition | null; dateField: string; statusFilters: string[] | null }>();
 
     for (const biz of businesses) {
-      const kpi = kpiKeyParam
-        ? getKpiDefinition(biz.businessConfig, kpiKeyParam)
-        : getPrimaryKpiDefinition(biz.businessConfig);
+      const kpi = resolvePartnerKpiDefinition(biz.businessConfig, kpiKeyParam);
 
       // sourceField が削除済みならKPIを無効化
       const activeKeys = bizActiveKeysMap.get(biz.id)!;
@@ -318,7 +318,7 @@ export async function GET(request: NextRequest) {
       const biz = businesses.find((b) => b.id === businessId);
       if (biz) {
         const activeKeys = bizActiveKeysMap.get(businessId) ?? new Set<string>();
-        const allKpis = getKpiDefinitions(biz.businessConfig).filter(
+        const allKpis = getPartnerKpiDefinitions(biz.businessConfig).filter(
           (k) => !(k.aggregation === 'sum' && k.sourceField && !activeKeys.has(k.sourceField)),
         );
         if (allKpis.length > 0) {
@@ -380,7 +380,7 @@ export async function GET(request: NextRequest) {
     if (businessId === null) {
       portalBusinesses = businesses.map((biz) => {
         const acc = bizAccMap.get(biz.id);
-        const kpi = getPrimaryKpiDefinition(biz.businessConfig);
+        const kpi = resolvePartnerKpiDefinition(biz.businessConfig, null);
         return {
           businessId: biz.id,
           businessName: biz.businessName,
@@ -396,13 +396,13 @@ export async function GET(request: NextRequest) {
     // kpiDefinitions（事業別ビューのKPIタブ用）
     // ============================================
 
-    let kpiDefinitions: KpiDefinition[] | undefined;
+    let kpiDefinitions: PartnerKpiDefinition[] | undefined;
 
     if (businessId !== null) {
       const biz = businesses.find((b) => b.id === businessId);
       if (biz) {
-        const defs = getKpiDefinitions(biz.businessConfig);
-        if (defs.length > 0) kpiDefinitions = defs;
+        const defs = getPartnerKpiDefinitions(biz.businessConfig);
+        if (defs.length > 0) kpiDefinitions = defs.map(toPartnerKpiDefinition);
       }
     }
 
@@ -414,7 +414,7 @@ export async function GET(request: NextRequest) {
 
     const data: DashboardSummary & {
       portalBusinesses?: PortalBusinessSummary[];
-      kpiDefinitions?: KpiDefinition[];
+      kpiDefinitions?: PartnerKpiDefinition[];
     } = {
       currentMonth,
       revenue: {

@@ -9,11 +9,10 @@ import {
   getBusinessPartnerScope,
   getRevenueAmount,
   getRevenueMonth,
-  getKpiDefinition,
-  getPrimaryKpiDefinition,
   getActiveFieldKeys,
   injectFormulaValues,
 } from '@/lib/revenue-helpers';
+import { resolvePartnerKpiDefinition } from '@/lib/partner-view';
 import type { ProjectFieldDefinition } from '@/types/dynamic-fields';
 
 // ============================================
@@ -57,9 +56,7 @@ export async function GET(request: NextRequest) {
     });
     if (!business) throw ApiError.notFound('事業が見つかりません');
 
-    const kpiDef = kpiKeyParam
-      ? getKpiDefinition(business.businessConfig, kpiKeyParam)
-      : getPrimaryKpiDefinition(business.businessConfig);
+    const kpiDef = resolvePartnerKpiDefinition(business.businessConfig, kpiKeyParam);
 
     const statusFilters: string[] | null = kpiDef?.statusFilter
       ? Array.isArray(kpiDef.statusFilter) ? kpiDef.statusFilter : [kpiDef.statusFilter]

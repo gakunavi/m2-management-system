@@ -37,7 +37,7 @@ import type {
   RevenueTrendResponse,
   PipelineResponse,
   PartnerRankingResponse,
-  KpiDefinition,
+  PartnerKpiDefinition,
   PortalBusinessSummary,
 } from '@/types/dashboard';
 
@@ -47,7 +47,7 @@ import type {
 
 interface PortalDashboardSummary extends DashboardSummary {
   portalBusinesses?: PortalBusinessSummary[];
-  kpiDefinitions?: KpiDefinition[];
+  kpiDefinitions?: PartnerKpiDefinition[];
 }
 
 /** PeriodFilter を queryKey 用の安定キーに変換 */
@@ -165,7 +165,7 @@ function PortalBusinessDashboard({ businessId }: { businessId: number }) {
       ),
   });
 
-  const kpiDefinitions = useMemo<KpiDefinition[]>(
+  const kpiDefinitions = useMemo<PartnerKpiDefinition[]>(
     () => summary?.kpiDefinitions ?? [],
     [summary],
   );

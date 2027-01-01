@@ -9,11 +9,10 @@ import {
   getBusinessPartnerScope,
   getRevenueAmount,
   getRevenueMonth,
-  getKpiDefinition,
-  getPrimaryKpiDefinition,
   getActiveFieldKeys,
   injectFormulaValues,
 } from '@/lib/revenue-helpers';
+import { resolvePartnerKpiDefinition } from '@/lib/partner-view';
 import type { ProjectFieldDefinition } from '@/types/dynamic-fields';
 
 // ============================================
@@ -143,9 +142,7 @@ export async function GET(request: NextRequest) {
     const kpiDateFieldMap = new Map<number, string>();
 
     for (const biz of businesses) {
-      const kpiDef = kpiKey
-        ? getKpiDefinition(biz.businessConfig, kpiKey)
-        : getPrimaryKpiDefinition(biz.businessConfig);
+      const kpiDef = resolvePartnerKpiDefinition(biz.businessConfig, kpiKey);
 
       // sourceField が削除済みフィールドを参照していないか検証
       const activeKeys = getActiveFieldKeys(biz.businessConfig);

@@ -178,6 +178,16 @@ grep -r "customerDetailConfig" src/app/ src/components/
 - **カスタムフィールド絞り込み**はJSONカラムのためPrismaでは絞れない。取得後に `matchesCustomFieldFilters` でアプリ側フィルターを両APIに適用する
 - `tests/lib/project-filters.test.ts` / `tests/lib/master-filters.test.ts` に**ドリフト検知**あり。ルート内で `searchParams.get('filter[...]')` を直接読むとテストが落ちる
 
+### 代理店ユーザーに返す範囲（`src/lib/partner-view.ts`）
+
+2026-12-31 石井さん。事業の設定（`businessConfig`）には自社受取の率・取扱高・代理店に出さない項目の定義が入っている。**代理店ユーザーが呼べる口は、設定をそのまま返さず必ず `src/lib/partner-view.ts` を通すこと**（口ごとに絞り込みを書かない）。
+
+- **`GET /businesses` は id・事業コード・事業名だけ**。見せないものを削るのではなく見せるものを選ぶので、設定にキーが増えても漏れない。社内ユーザーの応答は変えない
+- **代理店に出さない項目（`visibleToPartner` が無い項目も含む）を集計元にする KPI は、定義も集計値も出さない**。`kpiKey` で名指しされても出さない。主 KPI は残った中から選ぶ。該当の KPI しか無い事業では、金額と受注案件数が0になる
+- **絞り込みと並び替えも見せる項目だけ受け付ける**。それ以外は無視する——値を返さなくても、件数や並び順から値を当てられるため。同じキーでも事業によって見せる・見せないが違うので、値は案件の事業ごとに絞ってから使う
+- 数式の再計算はサーバー内部で全項目を使う（絞るのは応答と受け付けるキーだけ）
+- 口ごとの検証は `tests/api/partner-visibility.test.ts`。**代理店が呼べる口を足したら、ここの一覧にも足すこと**
+
 ### ML管理システムとの双方向連携（ライト事業）
 
 詳細は `docs/ml-sync-api.md`。設計上の勘所だけここに置く。

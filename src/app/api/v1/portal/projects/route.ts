@@ -4,6 +4,12 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { handleApiError, ApiError } from '@/lib/error-handler';
 import { getBusinessPartnerScope, getRevenueRecognition, getRevenueAmount, getActiveFieldKeys, injectFormulaValues } from '@/lib/revenue-helpers';
+import {
+  getPartnerVisibleFieldKeys,
+  isHiddenFromPartner,
+  isPartnerSortableCustomField,
+  pickPartnerVisibleData,
+} from '@/lib/partner-view';
 
 export const dynamic = 'force-dynamic';
 import {
@@ -120,12 +126,9 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search') ?? '';
     const page = Math.max(1, parseInt(searchParams.get('page') ?? '1', 10));
     const pageSize = Math.min(100, Math.max(1, parseInt(searchParams.get('pageSize') ?? '20', 10)));
-    const sortByParam = searchParams.get('sortBy') ?? 'updatedAt';
+    const requestedSortBy = searchParams.get('sortBy') ?? 'updatedAt';
     const sortOrderParam = searchParams.get('sortOrder') ?? 'desc';
     const sortOrder: SortOrder = sortOrderParam === 'asc' ? 'asc' : 'desc';
-
-    // アプリ側ソート判定（カスタムフィールド or ステータス）
-    const isCustomSort = isCustomDataSort(sortByParam) || isStatusSort(sortByParam);
 
     // WHERE 句構築
     const where: Record<string, unknown> = {
@@ -183,17 +186,42 @@ export async function GET(request: NextRequest) {
     }
 
     // カスタムフィールドフィルター（filter[customField_xxx] 形式）
-    const customFieldFilters: { key: string; values: string[] }[] = [];
+    const requestedFieldFilters: { key: string; values: string[] }[] = [];
     searchParams.forEach((paramValue, paramKey) => {
       const cfMatch = paramKey.match(/^filter\[customField_(.+)\]$/);
       if (cfMatch && paramValue) {
-        customFieldFilters.push({
+        requestedFieldFilters.push({
           key: cfMatch[1],
           values: paramValue.split(',').filter(Boolean),
         });
       }
     });
+
+    // カスタムフィールドでの絞り込み・並び替えは、代理店に見せる項目だけ受け付ける。
+    // 見せない項目の指定は無視する（値を返さなくても、件数や並び順から当てられるため）
+    const needsVisibleKeys = requestedFieldFilters.length > 0 || isCustomDataSort(requestedSortBy);
+    const scopedBusinesses = needsVisibleKeys
+      ? await prisma.business.findMany({
+          where: { projects: { some: where } },
+          select: { id: true, businessConfig: true },
+        })
+      : [];
+    const visibleKeysByBusiness = new Map(
+      scopedBusinesses.map((b) => [b.id, getPartnerVisibleFieldKeys(b.businessConfig)]),
+    );
+    const visibleKeys = new Set(Array.from(visibleKeysByBusiness.values()).flatMap((keys) => Array.from(keys)));
+    const customFieldFilters = requestedFieldFilters.filter(({ key }) => visibleKeys.has(key));
     const hasCustomFieldFilter = customFieldFilters.length > 0;
+    const sortByParam =
+      isCustomDataSort(requestedSortBy) && !isPartnerSortableCustomField(requestedSortBy, visibleKeys)
+        ? 'updatedAt'
+        : requestedSortBy;
+    // 同じキーでも事業によって見せる・見せないが違うため、値は案件の事業ごとに絞ってから使う
+    const visibleDataOf = (p: { businessId: number; projectCustomData: unknown }) =>
+      pickPartnerVisibleData(p.projectCustomData, visibleKeysByBusiness.get(p.businessId) ?? new Set());
+
+    // アプリ側ソート判定（カスタムフィールド or ステータス）
+    const isCustomSort = isCustomDataSort(sortByParam) || isStatusSort(sortByParam);
 
     const orderBy = buildPortalOrderBy(sortByParam, sortOrder);
     const skip = (page - 1) * pageSize;
@@ -257,8 +285,7 @@ export async function GET(request: NextRequest) {
     let filteredProjects = allProjects;
     if (hasCustomFieldFilter) {
       filteredProjects = allProjects.filter((p) => {
-        const customData = p.projectCustomData as Record<string, unknown> | null;
-        if (!customData) return false;
+        const customData = visibleDataOf(p);
         return customFieldFilters.every(({ key, values }) => {
           const fieldVal = customData[key];
           if (fieldVal == null) return false;
@@ -309,7 +336,7 @@ export async function GET(request: NextRequest) {
         projects = applyAppSortAndSlice(
           filteredProjects,
           [{ field: sortByParam, direction: sortOrder }] as SortItem[],
-          (p) => p.projectCustomData as Record<string, unknown> | null,
+          visibleDataOf,
           skip,
           pageSize,
           selectOrderMap,
@@ -359,7 +386,8 @@ export async function GET(request: NextRequest) {
         const config = p.business.businessConfig as Record<string, unknown>;
         const allFields = (config?.projectFields ?? []) as ProjectFieldDefinition[];
         allBusinessFieldsMap.set(p.businessId, allFields);
-        const visibleFields = allFields.filter((f) => f.visibleToPartner);
+        const visibleFieldKeys = getPartnerVisibleFieldKeys(config);
+        const visibleFields = allFields.filter((f) => visibleFieldKeys.has(f.key));
         partnerFieldsMap.set(p.businessId, visibleFields);
       }
     }
@@ -383,10 +411,11 @@ export async function GET(request: NextRequest) {
 
       // 事業設定から売上計上ルールを取得して金額フィールドを決定
       const revenueRecognition = getRevenueRecognition(p.business?.businessConfig ?? null);
-      // amountField が現在のフィールド定義に存在する場合のみ金額を計算
+      // amountField が現在のフィールド定義に存在し、代理店に見せる項目の場合のみ金額を計算
       const activeKeys = getActiveFieldKeys(p.business?.businessConfig ?? null);
       const amountFieldExists = revenueRecognition
-        ? activeKeys.has(revenueRecognition.amountField)
+        ? activeKeys.has(revenueRecognition.amountField) &&
+          !isHiddenFromPartner(p.business?.businessConfig ?? null, revenueRecognition.amountField)
         : false;
       const amount = revenueRecognition && amountFieldExists
         ? getRevenueAmount(

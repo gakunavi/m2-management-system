@@ -12,6 +12,8 @@ import {
   getActiveFieldKeys,
   injectFormulaValues,
 } from '@/lib/revenue-helpers';
+import { isPartnerRole } from '@/lib/partner-api-allowlist';
+import { getPartnerKpiDefinitions } from '@/lib/partner-view';
 import type { ProjectFieldDefinition } from '@/types/dynamic-fields';
 import type {
   PartnerMonthlyReportResponse,
@@ -60,9 +62,13 @@ export async function GET(request: NextRequest) {
     });
     if (!business || !business.businessIsActive) throw ApiError.notFound('事業が見つかりません');
 
-    // KPI定義取得（削除済みフィールドを参照する KPI を除外）
+    // KPI定義取得（削除済みフィールドを参照する KPI を除外）。
+    // 代理店には、代理店に出さない項目を集計元にする KPI も出さない
     const activeKeys = getActiveFieldKeys(business.businessConfig);
-    const kpiDefinitions = getKpiDefinitions(business.businessConfig).filter(
+    const allKpiDefinitions = isPartnerRole(user.role)
+      ? getPartnerKpiDefinitions(business.businessConfig)
+      : getKpiDefinitions(business.businessConfig);
+    const kpiDefinitions = allKpiDefinitions.filter(
       (k) => !(k.aggregation === 'sum' && k.sourceField && !activeKeys.has(k.sourceField)),
     );
 

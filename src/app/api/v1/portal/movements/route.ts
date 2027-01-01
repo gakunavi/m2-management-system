@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { handleApiError, ApiError } from '@/lib/error-handler';
 import { getBusinessPartnerScope } from '@/lib/revenue-helpers';
+import { getPartnerVisibleFieldKeys } from '@/lib/partner-view';
 
 export const dynamic = 'force-dynamic';
 
@@ -79,11 +80,11 @@ export async function GET(request: NextRequest) {
     }
 
     // カスタムフィールドフィルター（アプリケーション側で処理）
-    const customFieldFilters: { key: string; value: string }[] = [];
+    const requestedFieldFilters: { key: string; value: string }[] = [];
     searchParams.forEach((paramValue, paramKey) => {
       const match = paramKey.match(/^customField_(.+)$/);
       if (match && paramValue) {
-        customFieldFilters.push({ key: match[1], value: paramValue });
+        requestedFieldFilters.push({ key: match[1], value: paramValue });
       }
     });
 
@@ -151,9 +152,7 @@ export async function GET(request: NextRequest) {
     // 連動フィールド自体が visibleToPartner でなければ値を返さない
     // （meta 側は既に非公開フィールドを null にしているため UI は表示しないが、
     //   レスポンスの payload には値が含まれてしまっていた）
-    const partnerVisibleFieldKeys = new Set(
-      projectFields.filter((f) => f.visibleToPartner).map((f) => f.key),
-    );
+    const partnerVisibleFieldKeys = getPartnerVisibleFieldKeys(businessConfig);
     const templateLinkedFieldMap = new Map(
       templates
         .filter((t) => t.stepLinkedFieldKey && partnerVisibleFieldKeys.has(t.stepLinkedFieldKey))
@@ -171,6 +170,10 @@ export async function GET(request: NextRequest) {
     );
 
     // カスタムフィールドフィルタリング（JSONB アプリケーション側）
+    // 代理店に見せない項目での絞り込みは無視する（件数から値を当てられるため）
+    const customFieldFilters = requestedFieldFilters.filter(({ key }) =>
+      partnerVisibleFieldKeys.has(key),
+    );
     const filteredProjects = customFieldFilters.length > 0
       ? projects.filter((p) => {
           const customData = (p.projectCustomData ?? {}) as Record<string, unknown>;

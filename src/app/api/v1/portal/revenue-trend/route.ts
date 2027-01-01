@@ -9,13 +9,12 @@ import {
   getFiscalYearMonths,
   getMonthLabel,
   getBusinessPartnerScope,
-  getKpiDefinition,
-  getPrimaryKpiDefinition,
   getRevenueAmount,
   getRevenueMonth,
   getActiveFieldKeys,
   injectFormulaValues,
 } from '@/lib/revenue-helpers';
+import { resolvePartnerKpiDefinition } from '@/lib/partner-view';
 import type { ProjectFieldDefinition } from '@/types/dynamic-fields';
 
 // ============================================
@@ -107,9 +106,7 @@ export async function GET(request: NextRequest) {
     let resolvedKpiUnit = '円';
 
     for (const biz of businesses) {
-      const kpiDef = kpiKeyParam
-        ? getKpiDefinition(biz.businessConfig, kpiKeyParam)
-        : getPrimaryKpiDefinition(biz.businessConfig);
+      const kpiDef = resolvePartnerKpiDefinition(biz.businessConfig, kpiKeyParam);
 
       if (!kpiDef) {
         businessKpiMap.set(biz.id, { statusFilters: null, sourceField: null, dateField: 'projectExpectedCloseMonth', aggregation: null });
