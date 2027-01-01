@@ -11,6 +11,8 @@ import { BUSINESS_SORT_SPEC } from '@/lib/sort/specs';
 import { formatBusiness } from '@/lib/format-business';
 import { whereBoolean, whereDateRange } from '@/lib/filter-helper';
 import { getBusinessIdsForUser } from '@/lib/revenue-helpers';
+import { isPartnerRole } from '@/lib/partner-api-allowlist';
+import { toPartnerBusiness } from '@/lib/partner-view';
 
 // ============================================
 // 入力バリデーションスキーマ
@@ -83,7 +85,8 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      data,
+      // 代理店には事業の設定（自社受取の率・代理店に出さない項目の定義など）を返さない
+      data: isPartnerRole(user.role) ? data.map(toPartnerBusiness) : data,
       meta: {
         page,
         pageSize,

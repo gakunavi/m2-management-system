@@ -33,6 +33,12 @@ export interface KpiDefinition {
   cardLabel?: string;
 }
 
+/** 代理店ポータルに返す KPI 定義。集計の作り（集計元・対象ステータス・月の項目）は含めない */
+export type PartnerKpiDefinition = Pick<
+  KpiDefinition,
+  'key' | 'label' | 'unit' | 'isPrimary' | 'sortOrder' | 'cardLabel'
+>;
+
 // --- 売上目標 ---
 
 export interface SalesTargetMonth {

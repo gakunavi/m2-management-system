@@ -3,7 +3,7 @@
 import type { KpiDefinition } from '@/types/dashboard';
 
 interface Props {
-  kpiDefinitions: KpiDefinition[];
+  kpiDefinitions: Pick<KpiDefinition, 'key' | 'label'>[];
   selectedKey: string;
   onSelect: (key: string) => void;
 }
